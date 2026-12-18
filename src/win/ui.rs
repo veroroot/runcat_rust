@@ -129,7 +129,8 @@ fn ui_thread(
             if page == Page::Dashboard {
                 dashboard_closed = Some(Instant::now());
             }
-            match next.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let queued = next.lock().unwrap_or_else(|e| e.into_inner()).take();
+            match queued {
                 Some(r) => req = r,
                 None => break,
             }
