@@ -66,11 +66,11 @@ pub fn reset_in(reset_at: i64) -> String {
     }
     let (d, h, m) = (secs / 86_400, secs % 86_400 / 3600, secs % 3600 / 60);
     if d > 0 {
-        (if crate::i18n::ko() { format!("{d}일 {h}시간 후 리셋") } else { format!("resets in {d}d {h}h") })
+        crate::tr!("{d}일 {h}시간 후 리셋", "resets in {d}d {h}h")
     } else if h > 0 {
-        (if crate::i18n::ko() { format!("{h}시간 {m}분 후 리셋") } else { format!("resets in {h}h {m}m") })
+        crate::tr!("{h}시간 {m}분 후 리셋", "resets in {h}h {m}m")
     } else {
-        (if crate::i18n::ko() { format!("{}분 후 리셋", m.max(1)) } else { format!("resets in {}m", m.max(1)) })
+        crate::tr!("{}분 후 리셋", "resets in {}m", m.max(1))
     }
 }
 

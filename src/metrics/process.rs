@@ -89,10 +89,10 @@ fn name_of(pid: u32) -> Option<String> {
 
 /// 프로세스에 SIGTERM 을 보낸다. 그 사이 PID 가 다른 프로세스로 바뀌었으면 보내지 않는다.
 pub fn terminate(pid: u32, expected_name: &str) -> Result<(), String> {
-    let current = name_of(pid).ok_or_else(|| (if crate::i18n::ko() { format!("{expected_name} (PID {pid}) 은(는) 이미 종료되었습니다.") } else { format!("{expected_name} (PID {pid}) has already exited.") }))?;
+    let current = name_of(pid).ok_or_else(|| crate::tr!("{expected_name} (PID {pid}) 은(는) 이미 종료되었습니다.", "{expected_name} (PID {pid}) has already exited."))?;
     // proc_name 은 이름을 짧게 자를 수 있어 앞부분이 같으면 같은 프로세스로 본다.
     if !(expected_name.starts_with(&current) || current.starts_with(expected_name)) {
-        return Err((if crate::i18n::ko() { format!("PID {pid} 가 이제 다른 프로세스({current})라서 종료하지 않았습니다.") } else { format!("PID {pid} now belongs to another process ({current}); not terminated.") }));
+        return Err(crate::tr!("PID {pid} 가 이제 다른 프로세스({current})라서 종료하지 않았습니다.", "PID {pid} now belongs to another process ({current}); not terminated."));
     }
     // SAFETY: 단순 시스템 호출.
     if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } == 0 {
@@ -100,7 +100,7 @@ pub fn terminate(pid: u32, expected_name: &str) -> Result<(), String> {
     } else {
         let err = std::io::Error::last_os_error();
         if err.raw_os_error() == Some(libc::EPERM) {
-            Err((if crate::i18n::ko() { format!("{expected_name} 은(는) 다른 사용자/시스템 프로세스라 권한이 없습니다.") } else { format!("{expected_name} belongs to another user or the system; permission denied.") }))
+            Err(crate::tr!("{expected_name} 은(는) 다른 사용자/시스템 프로세스라 권한이 없습니다.", "{expected_name} belongs to another user or the system; permission denied."))
         } else {
             Err(format!("{expected_name}: {err}"))
         }

@@ -10,6 +10,18 @@ use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
+/// 언어에 맞는 format!: `tr!("{n}개", "{n} items")`, 인자는 두 문구가 함께 쓴다.
+#[macro_export]
+macro_rules! tr {
+    ($ko:literal, $en:literal $(, $arg:expr)* $(,)?) => {
+        if $crate::i18n::ko() {
+            format!($ko $(, $arg)*)
+        } else {
+            format!($en $(, $arg)*)
+        }
+    };
+}
+
 pub const KEY_LANGUAGE: &str = "language";
 
 static KOREAN: OnceLock<bool> = OnceLock::new();

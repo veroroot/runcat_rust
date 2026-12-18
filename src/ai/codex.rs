@@ -58,7 +58,7 @@ fn usage(v: &Value) -> ProviderUsage {
             notes.push(crate::i18n::t("크레딧 무제한", "Unlimited credits").into());
         } else if c.get("has_credits").and_then(Value::as_bool) == Some(true) {
             if let Some(b) = num(c.get("balance")) {
-                notes.push((if crate::i18n::ko() { format!("크레딧 잔액 {b:.0}") } else { format!("Credits left {b:.0}") }));
+                notes.push(crate::tr!("크레딧 잔액 {b:.0}", "Credits left {b:.0}"));
             }
         }
     }
