@@ -141,6 +141,69 @@ const RUNNER_MENU: [(usize, &str); 5] = [
     (RUNNER_CUSTOM, "사용자 이미지"),
 ];
 
+/// 활성 상태 보기 앱 열기 (macOS 11+ 는 /System/Applications)
+fn open_activity_monitor() {
+    for p in ["/System/Applications/Utilities/Activity Monitor.app", "/Applications/Utilities/Activity Monitor.app"] {
+        let path = std::path::Path::new(p);
+        if path.exists() {
+            appkit::open_path(path);
+            return;
+        }
+    }
+}
+
+/// 모든 AI 서비스 중 가장 높은 한도 사용률
+fn ai_peak_all(s: &State) -> Option<f64> {
+    s.ai.iter().filter_map(ai_peak).reduce(f64::max)
+}
+
+/// 러너 색: AI 한도 95% · CPU 100°C · 배터리 10% 이하 → 빨강, 80% · 90°C · 20% 이하 → 주황.
+fn status_tint(s: &State) -> Option<(f64, f64, f64)> {
+    let ai = ai_peak_all(s).unwrap_or(0.0);
+    let temp = s.thermal.cpu_temp;
+    let bat = s.bat.as_ref().filter(|b| !b.plugged).map_or(100.0, |b| b.pct);
+    if ai >= 95.0 || temp >= notify::HOT_TEMP || bat <= 10.0 {
+        Some(TINT_CRIT)
+    } else if ai >= 80.0 || temp >= 90.0 || bat <= 20.0 {
+        Some(TINT_WARN)
+    } else {
+        None
+    }
+}
+
+/// 클립보드용 상태 요약
+fn summary_text(s: &State) -> String {
+    let mut out = vec![format!("RunCat 상태 · {}", ai::time::local_clock(ai::time::now_unix()))];
+    out.push(format!("CPU {:.0}% · GPU {:.0}% · 메모리 {:.0}%", s.cpu, s.gpu.device, s.mem));
+    if s.thermal.cpu_temp > 0.0 {
+        out.push(format!("CPU 온도 {:.0}°C", s.thermal.cpu_temp));
+    }
+    if s.disk.total_gb > 0.0 {
+        out.push(format!("디스크 {:.1} / {:.1} GB ({:.0}%)", s.disk.used_gb, s.disk.total_gb, s.disk.pct));
+    }
+    if let Some(b) = &s.bat {
+        out.push(format!("배터리 {:.0}%{}", b.pct, if b.plugged { " (전원 연결)" } else { "" }));
+    }
+    if !s.net.iface.is_empty() {
+        out.push(format!("네트워크 {} ↓{} ↑{}", s.net.iface, rate(s.net.down_kb), rate(s.net.up_kb)));
+    }
+    for (name, status) in ai::PROVIDERS.iter().zip(&s.ai) {
+        if let AiStatus::Ok(u) = status {
+            let bars: Vec<String> = u
+                .bars
+                .iter()
+                .map(|b| {
+                    let reset = b.reset_at.map(|r| format!(" ({})", reset_in(r))).unwrap_or_default();
+                    format!("{} {:.0}%{reset}", b.label, b.pct)
+                })
+                .collect();
+            let plan = u.plan.as_deref().map(|p| format!(" {p}")).unwrap_or_default();
+            out.push(format!("{name}{plan}: {}", bars.join(", ")));
+        }
+    }
+    out.join("\n")
+}
+
 /// AI 서비스의 가장 높은 한도 사용률 (리셋 시각이 지난 한도는 제외). 값이 없으면 None.
 fn ai_peak(status: &AiStatus) -> Option<f64> {
     let AiStatus::Ok(u) = status else { return None };
@@ -163,6 +226,19 @@ fn ago(unix: i64) -> String {
 }
 
 const KEY_ALERT_PRESET: &str = "aiAlertPreset";
+const KEY_STATUS_COLOR: &str = "statusColor";
+const KEY_SPEED_SOURCE: &str = "speedSource";
+const KEY_HOTKEY: &str = "globalHotkey";
+
+/// 러너 속도 기준 = 저장값 = 메뉴 tag
+const SPEED_SOURCES: [&str; 4] = ["CPU · GPU 중 높은 값 (기본)", "CPU", "GPU", "AI 사용량 (가장 높은 한도)"];
+
+/// 잠자기 방지 선택지: (제목, 지속 시간 초; 0 = 끄기, -1 = 계속)
+const SLEEP_OPTIONS: [(&str, i64); 4] = [("끄기", 0), ("1시간", 3600), ("3시간", 3 * 3600), ("계속 (끌 때까지)", -1)];
+
+/// 상태 색: 주황 / 빨강 (macOS 시스템 색과 비슷하게)
+const TINT_WARN: (f64, f64, f64) = (1.0, 0.62, 0.04);
+const TINT_CRIT: (f64, f64, f64) = (1.0, 0.23, 0.19);
 
 /// AI 사용량 경고 설명 (메뉴 항목 툴팁)
 const AI_ALERT_HELP: &str = "각 한도(Claude · Codex 5시간 / 주간, Cursor 월 플랜)의 사용률이 고른 기준을 넘으면 알립니다.\n\
@@ -374,7 +450,7 @@ impl Items {
     }
 
     /// 원본과 같은 순서로 메뉴 구성 (그래프는 맨 위).
-    fn build_menu(&self, menu: &AnyObject, settings: &Id, quit: &Id) {
+    fn build_menu(&self, menu: &AnyObject, extra: &[&Id], quit: &Id) {
         let sep = appkit::separator;
         let add = |i: &Id| appkit::menu_add(menu, i);
         add(&self.legend);
@@ -413,7 +489,9 @@ impl Items {
         add(&self.ol_gpu);
         add(&self.ol_cpu);
         add(&sep());
-        add(settings);
+        for item in extra {
+            add(item);
+        }
         add(quit);
     }
 }
@@ -467,6 +545,18 @@ pub struct Ivars {
     /// 러너 모양: [기본 고양이, 사용자 이미지]
     /// 러너 메뉴 항목 (RUNNER_MENU 순서)
     runner_items: Vec<Id>,
+    status_color_item: Id,
+    speed_items: Vec<Id>,
+    hotkey_item: Id,
+    hotkey: RefCell<Option<crate::hotkey::HotKey>>,
+    /// 잠자기 방지
+    sleep_parent: Id,
+    sleep_items: Vec<Id>,
+    sleep_guard: RefCell<Option<crate::power::SleepGuard>>,
+    /// 끝나는 시각 (unix 초). None = 끌 때까지
+    sleep_until: Cell<Option<i64>>,
+    /// Top 프로세스 행별 (PID, 이름): 0..TOP_ROWS = CPU, 그 뒤 = MEM
+    proc_pids: RefCell<Vec<Option<(u32, String)>>>,
     /// "메뉴 막대 표시" 하위 메뉴 항목들 (BAR_METRICS 순서)
     bar_items: Vec<Id>,
     /// 항목별 켜짐 여부 (BAR_METRICS 순서)
@@ -527,6 +617,44 @@ define_class!(
         #[unsafe(method(openRunnerFolder:))]
         fn on_open_runner_folder(&self, _sender: &AnyObject) {
             guard(crate::runner::open_custom_folder);
+        }
+
+        #[unsafe(method(toggleStatusColor:))]
+        fn on_toggle_status_color(&self, _sender: &AnyObject) {
+            guard(|| self.toggle_status_color());
+        }
+
+        #[unsafe(method(selectSpeedSource:))]
+        fn on_select_speed_source(&self, sender: &AnyObject) {
+            guard(|| self.select_speed_source(appkit::item_tag(sender)));
+        }
+
+        #[unsafe(method(toggleHotkey:))]
+        fn on_toggle_hotkey(&self, _sender: &AnyObject) {
+            guard(|| self.set_hotkey(self.ivars().hotkey.borrow().is_none(), true));
+        }
+
+        #[unsafe(method(selectSleep:))]
+        fn on_select_sleep(&self, sender: &AnyObject) {
+            guard(|| self.select_sleep(appkit::item_tag(sender)));
+        }
+
+        #[unsafe(method(copySummary:))]
+        fn on_copy_summary(&self, _sender: &AnyObject) {
+            guard(|| {
+                let text = summary_text(&self.shared().lock());
+                appkit::copy_to_clipboard(&text);
+            });
+        }
+
+        #[unsafe(method(procOpenMonitor:))]
+        fn on_proc_open_monitor(&self, _sender: &AnyObject) {
+            guard(open_activity_monitor);
+        }
+
+        #[unsafe(method(procTerminate:))]
+        fn on_proc_terminate(&self, sender: &AnyObject) {
+            guard(|| self.terminate_process(appkit::item_tag(sender)));
         }
 
         #[unsafe(method(toggleBarMetric:))]
@@ -591,6 +719,15 @@ impl Controller {
             preset_items: notify::ALERT_PRESETS.iter().map(|_| appkit::new_info_item()).collect(),
             sys_alerts_item: appkit::new_info_item(),
             runner_items: RUNNER_MENU.iter().map(|_| appkit::new_info_item()).collect(),
+            status_color_item: appkit::new_info_item(),
+            speed_items: SPEED_SOURCES.iter().map(|_| appkit::new_info_item()).collect(),
+            hotkey_item: appkit::new_info_item(),
+            hotkey: RefCell::new(None),
+            sleep_parent: appkit::new_info_item(),
+            sleep_items: SLEEP_OPTIONS.iter().map(|_| appkit::new_info_item()).collect(),
+            sleep_guard: RefCell::new(None),
+            sleep_until: Cell::new(None),
+            proc_pids: RefCell::new(vec![None; TOP_ROWS * 2]),
             bar_items: BAR_METRICS.iter().map(|_| appkit::new_info_item()).collect(),
             bar_on: RefCell::new(vec![false; BAR_METRICS.len()]),
             metrics_status: RefCell::new(None),
@@ -683,6 +820,23 @@ impl Controller {
         }
         appkit::menu_add(&runner_menu, &appkit::separator());
         appkit::menu_add(&runner_menu, &open_folder);
+        appkit::menu_add(&runner_menu, &appkit::separator());
+        action(&iv.status_color_item, "상태 색 표시 (경고 시 주황 · 빨강)", sel!(toggleStatusColor:), 0);
+        appkit::set_tooltip(
+            &iv.status_color_item,
+            "빨강: AI 한도 95% 이상 · CPU 100°C 이상 · 배터리 10% 이하\n주황: AI 한도 80% 이상 · CPU 90°C 이상 · 배터리 20% 이하",
+        );
+        appkit::menu_add(&runner_menu, &iv.status_color_item);
+        let speed_parent = appkit::new_info_item();
+        appkit::set_title(&speed_parent, "달리는 속도 기준");
+        appkit::set_enabled(&speed_parent, true);
+        let speed_menu = appkit::new_menu();
+        for (i, (item, title)) in iv.speed_items.iter().zip(SPEED_SOURCES).enumerate() {
+            action(item, title, sel!(selectSpeedSource:), i as isize);
+            appkit::menu_add(&speed_menu, item);
+        }
+        appkit::set_submenu(&speed_parent, &speed_menu);
+        appkit::menu_add(&runner_menu, &speed_parent);
         // 메뉴 막대 표시 하위 메뉴
         let bar_parent = appkit::new_info_item();
         appkit::set_title(&bar_parent, "메뉴 막대 표시");
@@ -707,12 +861,52 @@ impl Controller {
         appkit::set_submenu(&bar_parent, &bar_menu);
         appkit::set_action(&iv.login_item, sel!(toggleLoginItem:), self.target());
         appkit::set_item_image(&iv.login_item, appkit::symbol("arrow.right.circle").as_deref());
-        for item in [&alerts_parent, &bar_parent, &runner_parent, &iv.login_item] {
+        action(
+            &iv.hotkey_item,
+            &format!("단축키 {} 로 메뉴 열기", crate::hotkey::DESCRIPTION),
+            sel!(toggleHotkey:),
+            0,
+        );
+        appkit::set_item_image(&iv.hotkey_item, appkit::symbol("keyboard").as_deref());
+        for item in [&alerts_parent, &bar_parent, &runner_parent, &iv.hotkey_item, &iv.login_item] {
             appkit::menu_add(&submenu, item);
         }
         appkit::set_submenu(&settings, &submenu);
 
-        iv.items.build_menu(&iv.menu, &settings, &quit);
+        // 잠자기 방지 (최상위 메뉴)
+        appkit::set_enabled(&iv.sleep_parent, true);
+        appkit::set_item_image(&iv.sleep_parent, appkit::symbol("cup.and.saucer").as_deref());
+        let sleep_menu = appkit::new_menu();
+        for (i, (item, (title, _))) in iv.sleep_items.iter().zip(SLEEP_OPTIONS).enumerate() {
+            action(item, title, sel!(selectSleep:), i as isize);
+            appkit::menu_add(&sleep_menu, item);
+        }
+        appkit::set_submenu(&iv.sleep_parent, &sleep_menu);
+        appkit::set_tooltip(
+            &iv.sleep_parent,
+            "자리를 비워도 Mac 이 잠들지 않게 합니다 (화면은 평소대로 꺼짐).\n배터리 사용 중 덮개를 닫으면 macOS 가 그래도 잠재웁니다.",
+        );
+        self.refresh_sleep_items();
+
+        // 상태 요약 복사
+        let copy_item = appkit::new_info_item();
+        action(&copy_item, "상태 요약 복사", sel!(copySummary:), 0);
+        appkit::set_item_image(&copy_item, appkit::symbol("doc.on.clipboard").as_deref());
+
+        // Top 프로세스 행: 누르면 하위 메뉴 (활성 상태 보기 / 종료…)
+        for (i, row) in iv.items.top_cpu.iter().chain(&iv.items.top_mem).enumerate() {
+            let menu = appkit::new_menu();
+            let open = appkit::new_info_item();
+            action(&open, "활성 상태 보기에서 보기", sel!(procOpenMonitor:), i as isize);
+            let kill = appkit::new_info_item();
+            action(&kill, "종료…", sel!(procTerminate:), i as isize);
+            appkit::menu_add(&menu, &open);
+            appkit::menu_add(&menu, &kill);
+            appkit::set_submenu(row, &menu);
+            appkit::set_enabled(row, true);
+        }
+
+        iv.items.build_menu(&iv.menu, &[&iv.sleep_parent, &copy_item, &settings], &quit);
         iv.items.set_icons();
         self.refresh_login_item();
         appkit::menu_set_delegate(&iv.menu, self.target());
@@ -744,6 +938,11 @@ impl Controller {
             }
         }
         self.apply_bar_metrics();
+        appkit::set_checked(&iv.status_color_item, appkit::defaults_bool(KEY_STATUS_COLOR, true));
+        self.refresh_speed_items();
+        if appkit::defaults_bool(KEY_HOTKEY, false) {
+            self.set_hotkey(true, false);
+        }
 
         // 그래프 범례
         let st = &iv.styles;
@@ -861,6 +1060,152 @@ impl Controller {
         self.schedule_animation(0.1);
     }
 
+    fn toggle_status_color(&self) {
+        let on = !appkit::defaults_bool(KEY_STATUS_COLOR, true);
+        appkit::defaults_set_bool(KEY_STATUS_COLOR, on);
+        appkit::set_checked(&self.ivars().status_color_item, on);
+        if !on {
+            if let Some(r) = &self.ivars().runner {
+                r.set_tint(None);
+            }
+        }
+    }
+
+    fn speed_source(&self) -> usize {
+        usize::try_from(appkit::defaults_int(KEY_SPEED_SOURCE)).ok().filter(|i| *i < SPEED_SOURCES.len()).unwrap_or(0)
+    }
+
+    fn select_speed_source(&self, tag: isize) {
+        if let Ok(i) = usize::try_from(tag) {
+            if i < SPEED_SOURCES.len() {
+                appkit::defaults_set_int(KEY_SPEED_SOURCE, i as isize);
+            }
+        }
+        self.refresh_speed_items();
+        self.schedule_animation(0.1);
+    }
+
+    fn refresh_speed_items(&self) {
+        let sel = self.speed_source();
+        for (i, item) in self.ivars().speed_items.iter().enumerate() {
+            appkit::set_checked(item, i == sel);
+        }
+    }
+
+    /// 전역 단축키 켜기/끄기. 등록에 실패하면(다른 앱이 사용 중) 알려 준다.
+    fn set_hotkey(&self, on: bool, interactive: bool) {
+        let iv = self.ivars();
+        let mut slot = iv.hotkey.borrow_mut();
+        *slot = None;
+        if on {
+            if let Some(button) = appkit::status_item_button(&iv.status_item) {
+                *slot = crate::hotkey::HotKey::register(&button);
+            }
+            if slot.is_none() && interactive {
+                drop(slot);
+                let app = appkit::shared_app();
+                appkit::show_alert(
+                    &app,
+                    "단축키를 등록하지 못했습니다.",
+                    &format!("{} 를 다른 앱이 이미 쓰고 있을 수 있습니다.", crate::hotkey::DESCRIPTION),
+                );
+                slot = iv.hotkey.borrow_mut();
+            }
+        }
+        let active = slot.is_some();
+        drop(slot);
+        if interactive {
+            appkit::defaults_set_bool(KEY_HOTKEY, active);
+        }
+        appkit::set_checked(&iv.hotkey_item, active);
+    }
+
+    fn select_sleep(&self, tag: isize) {
+        let iv = self.ivars();
+        let Some(&(_, secs)) = usize::try_from(tag).ok().and_then(|i| SLEEP_OPTIONS.get(i)) else { return };
+        *iv.sleep_guard.borrow_mut() = None;
+        iv.sleep_until.set(None);
+        if secs != 0 {
+            match crate::power::SleepGuard::acquire() {
+                Some(g) => {
+                    *iv.sleep_guard.borrow_mut() = Some(g);
+                    iv.sleep_until.set((secs > 0).then(|| ai::time::now_unix() + secs));
+                }
+                None => {
+                    let app = appkit::shared_app();
+                    appkit::show_alert(&app, "잠자기 방지를 켜지 못했습니다.", "macOS 가 전원 설정 변경을 거부했습니다.");
+                }
+            }
+        }
+        self.refresh_sleep_items();
+        self.apply_bar_metrics();
+    }
+
+    /// 시간이 다 된 잠자기 방지를 끈다 (animate 에서 호출).
+    fn expire_sleep(&self) {
+        let iv = self.ivars();
+        if iv.sleep_until.get().is_some_and(|t| ai::time::now_unix() >= t) && iv.sleep_guard.borrow().is_some() {
+            *iv.sleep_guard.borrow_mut() = None;
+            iv.sleep_until.set(None);
+            self.refresh_sleep_items();
+            self.apply_bar_metrics();
+        }
+    }
+
+    fn sleep_active(&self) -> bool {
+        self.ivars().sleep_guard.borrow().is_some()
+    }
+
+    fn refresh_sleep_items(&self) {
+        let iv = self.ivars();
+        let active = self.sleep_active();
+        let title = match (active, iv.sleep_until.get()) {
+            (false, _) => "잠자기 방지".to_string(),
+            (true, Some(t)) => format!("잠자기 방지 · {}까지", ai::time::local_clock(t)),
+            (true, None) => "잠자기 방지 · 켜짐".to_string(),
+        };
+        appkit::set_title(&iv.sleep_parent, &title);
+        appkit::set_checked(&iv.sleep_parent, active);
+        // 현재 선택: 꺼져 있으면 "끄기", 켜져 있으면 지속 시간에 맞는 항목
+        let selected = if !active {
+            0
+        } else if iv.sleep_until.get().is_none() {
+            SLEEP_OPTIONS.len() - 1
+        } else {
+            usize::MAX // 시간 지정: 남은 시간이 바뀌므로 체크 표시 없이 제목으로 보여 준다
+        };
+        for (i, item) in iv.sleep_items.iter().enumerate() {
+            appkit::set_checked(item, i == selected);
+        }
+    }
+
+    /// Top 프로세스 종료 (확인 후 SIGTERM).
+    fn terminate_process(&self, tag: isize) {
+        let Some((pid, name)) = usize::try_from(tag).ok().and_then(|i| self.ivars().proc_pids.borrow().get(i).cloned().flatten())
+        else {
+            return;
+        };
+        let app = appkit::shared_app();
+        if pid <= 1 || pid == std::process::id() {
+            appkit::show_alert(&app, "이 프로세스는 종료할 수 없습니다.", &format!("{name} (PID {pid})"));
+            return;
+        }
+        let ok = appkit::confirm(
+            &app,
+            &format!("{name} 을(를) 종료할까요?"),
+            &format!("PID {pid} 에 종료 신호(SIGTERM)를 보냅니다. 저장하지 않은 작업은 사라질 수 있습니다."),
+            "종료",
+            "취소",
+        );
+        if !ok {
+            return;
+        }
+        match crate::metrics::process::terminate(pid, &name) {
+            Ok(()) => {}
+            Err(msg) => appkit::show_alert(&app, "프로세스를 종료하지 못했습니다.", &msg),
+        }
+    }
+
     fn toggle_bar_metric(&self, tag: isize) {
         let iv = self.ivars();
         let Some(metric) = usize::try_from(tag).ok().and_then(|i| BAR_METRICS.get(i).map(|m| (i, *m))) else {
@@ -884,6 +1229,8 @@ impl Controller {
             let on = iv.bar_on.borrow();
             (on.iter().any(|b| *b), BAR_METRICS.iter().zip(on.iter()).any(|(m, b)| *b && *m == BarMetric::Net))
         };
+        // 잠자기 방지 중이면 지표를 하나도 안 골랐어도 ☕︎ 표시를 위해 상태 항목을 둔다.
+        let any = any || self.sleep_active();
         // 네트워크는 평소 메뉴가 열렸을 때만 측정하므로 수집 스레드에 알린다.
         self.shared().net_in_bar.store(net, Ordering::Relaxed);
         if net {
@@ -951,6 +1298,9 @@ impl Controller {
                 }
             }
         }
+        if self.sleep_active() {
+            parts.insert(0, (String::new(), "☕\u{FE0E}".into(), Tone::Normal));
+        }
         if parts.is_empty() {
             // AI 만 골랐는데 로그인 정보가 없는 경우 등
             parts.push((String::new(), "--".into(), Tone::Normal));
@@ -991,12 +1341,25 @@ impl Controller {
 
     fn animate(&self) {
         let iv = self.ivars();
-        let (menu_open, cpu, gpu, plugged) = {
+        let speed_source = self.speed_source();
+        let status_color = appkit::defaults_bool(KEY_STATUS_COLOR, true);
+        let (menu_open, load, plugged, tint) = {
             let s = self.shared().lock();
-            (s.menu_open, s.cpu, s.gpu.device as f64, s.bat.as_ref().map_or(true, |b| b.plugged))
+            let (cpu, gpu) = (s.cpu, s.gpu.device as f64);
+            let load = match speed_source {
+                1 => cpu,
+                2 => gpu,
+                3 => ai_peak_all(&s).unwrap_or(0.0),
+                _ => cpu.max(gpu),
+            };
+            let tint = if status_color { status_tint(&s) } else { None };
+            (s.menu_open, load, s.bat.as_ref().map_or(true, |b| b.plugged), tint)
         };
         let screen_off = self.shared().screen_off.load(Ordering::Relaxed);
-        let load = cpu.max(gpu);
+        if let Some(r) = &iv.runner {
+            r.set_tint(tint);
+        }
+        self.expire_sleep();
         // 배터리 사용 중 + 저부하면 1.5배 느리게
         let interval = animation_interval(load) * if !plugged && load < 20.0 { 1.5 } else { 1.0 };
 
@@ -1204,7 +1567,8 @@ impl Controller {
         st.set_text(&it.top_mem_hdr, &st.title, "Top MEM".into());
         for (i, item) in it.top_cpu.iter().enumerate() {
             match s.top.cpu.get(i) {
-                Some((name, val)) => {
+                Some((name, val, pid)) => {
+                    iv.proc_pids.borrow_mut()[i] = Some((*pid, name.clone()));
                     st.set(
                         item,
                         &st.row,
@@ -1217,7 +1581,8 @@ impl Controller {
         }
         for (i, item) in it.top_mem.iter().enumerate() {
             match s.top.mem.get(i) {
-                Some((name, mb)) => {
+                Some((name, mb, pid)) => {
+                    iv.proc_pids.borrow_mut()[TOP_ROWS + i] = Some((*pid, name.clone()));
                     let mb_str = thousands(mb.round().max(0.0) as u64);
                     st.set_text(item, &st.row, format!("  {}. {}{mb_str:>6} MB", i + 1, truncate_pad(name, 18, 19)));
                     appkit::set_hidden(item, false);

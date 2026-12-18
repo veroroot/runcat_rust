@@ -16,9 +16,11 @@ mod controller;
 mod ffi;
 mod format;
 mod graph;
+mod hotkey;
 mod logos;
 mod metrics;
 mod notify;
+mod power;
 mod runner;
 mod state;
 

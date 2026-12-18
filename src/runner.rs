@@ -34,6 +34,9 @@ pub struct Runner {
     tint_layer: Id,
     mask_layer: Id,
     dark: Cell<Option<bool>>,
+    /// 상태 경고 색 (None = 메뉴 막대 기본색). 마지막으로 칠한 값과 비교해 바뀔 때만 다시 칠한다.
+    tint: Cell<Option<(f64, f64, f64)>>,
+    painted_tint: Cell<Option<Option<(f64, f64, f64)>>>,
     speed: Cell<f32>,
     frame_idx: Cell<usize>,
 }
@@ -76,6 +79,8 @@ impl Runner {
             tint_layer: appkit::ca_layer(),
             mask_layer: appkit::ca_layer(),
             dark: Cell::new(None),
+            tint: Cell::new(None),
+            painted_tint: Cell::new(None),
             speed: Cell::new(1.0),
             frame_idx: Cell::new(0),
         }
@@ -145,18 +150,37 @@ impl Runner {
             size: s,
         };
         let dark = appkit::is_dark_appearance(&self.button);
-        let color_changed = self.dark.get() != Some(dark);
+        let tint = self.tint.get();
+        let color_changed = self.dark.get() != Some(dark) || self.painted_tint.get() != Some(tint);
         appkit::ca_without_actions(|| {
             appkit::layer_set_frame(&self.tint_layer, frame);
             appkit::layer_set_frame(&self.mask_layer, Rect { origin: Point::default(), size: s });
             if color_changed {
                 // 템플릿 아이콘과 같은 색: 어두운 메뉴 막대는 흰색, 밝으면 검정(약간 투명)
-                let color =
-                    if dark { OwnedCGColor::srgb(1.0, 1.0, 1.0, 1.0) } else { OwnedCGColor::srgb(0.0, 0.0, 0.0, 0.85) };
+                let color = match tint {
+                    Some((r, g, b)) => OwnedCGColor::srgb(r, g, b, 1.0),
+                    None if dark => OwnedCGColor::srgb(1.0, 1.0, 1.0, 1.0),
+                    None => OwnedCGColor::srgb(0.0, 0.0, 0.0, 0.85),
+                };
                 appkit::layer_set_background(&self.tint_layer, &color);
             }
         });
         self.dark.set(Some(dark));
+        self.painted_tint.set(Some(tint));
+    }
+
+    /// 상태 경고 색 지정 (None = 기본). 레이어 모드는 다음 틱에, 이미지 모드는 바로 적용.
+    pub fn set_tint(&self, tint: Option<(f64, f64, f64)>) {
+        if self.tint.get() == tint {
+            return;
+        }
+        self.tint.set(tint);
+        let color = tint.map(|(r, g, b)| appkit::rgb(r, g, b));
+        // 이미지 모드: 템플릿 이미지는 버튼의 contentTintColor 로 칠할 수 있다.
+        appkit::set_content_tint(&self.button, color.as_deref());
+        if self.mode.get() == Some(Mode::Layer) {
+            self.update_layer_geometry();
+        }
     }
 
     /// 레이어 모드: 프레임 간격(초)에 맞춰 속도를 바꾼다. `None` 이면 멈춘다(화면 꺼짐).

@@ -50,10 +50,10 @@ pub struct Fan {
 
 #[derive(Clone, Default, Debug)]
 pub struct TopStats {
-    /// (프로세스명, CPU %)
-    pub cpu: Vec<(String, f64)>,
-    /// (프로세스명, RSS MB)
-    pub mem: Vec<(String, f64)>,
+    /// (프로세스명, CPU %, PID)
+    pub cpu: Vec<(String, f64, u32)>,
+    /// (프로세스명, RSS MB, PID)
+    pub mem: Vec<(String, f64, u32)>,
 }
 
 #[derive(Clone, Default, Debug)]

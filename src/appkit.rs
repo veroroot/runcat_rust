@@ -709,3 +709,32 @@ pub fn defaults_has(key: &str) -> bool {
         obj.is_some()
     }
 }
+
+/// 버튼의 템플릿 이미지 색 (None = 시스템 기본).
+pub fn set_content_tint(button: &AnyObject, color: Option<&AnyObject>) {
+    let _: () = unsafe { msg_send![button, setContentTintColor: color] };
+}
+
+/// 클립보드에 텍스트 복사.
+pub fn copy_to_clipboard(text: &str) {
+    unsafe {
+        let pb: Id = msg_send![class!(NSPasteboard), generalPasteboard];
+        let _: isize = msg_send![&*pb, clearContents];
+        let _: bool = msg_send![&*pb, setString: &*ns_string(text), forType: &*ns_string("public.utf8-plain-text")];
+    }
+}
+
+/// 확인 대화상자. 첫 번째 버튼(ok)을 누르면 true.
+pub fn confirm(app: &AnyObject, message: &str, info: &str, ok: &str, cancel: &str) -> bool {
+    unsafe {
+        let _: () = msg_send![app, activateIgnoringOtherApps: true];
+        let alloc: Allocated<AnyObject> = msg_send![class!(NSAlert), alloc];
+        let alert: Id = msg_send![alloc, init];
+        let _: () = msg_send![&*alert, setMessageText: &*ns_string(message)];
+        let _: () = msg_send![&*alert, setInformativeText: &*ns_string(info)];
+        let _: Id = msg_send![&*alert, addButtonWithTitle: &*ns_string(ok)];
+        let _: Id = msg_send![&*alert, addButtonWithTitle: &*ns_string(cancel)];
+        let resp: isize = msg_send![&*alert, runModal];
+        resp == 1000 // NSAlertFirstButtonReturn
+    }
+}

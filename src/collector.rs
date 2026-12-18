@@ -110,9 +110,10 @@ impl Collector {
         interval
     }
 
-    /// CPU 고온 · 배터리 부족 알림 (10초마다, 화면이 켜져 있을 때만).
+    /// 10초마다 CPU 온도를 읽어 상태에 기록하고(상태 색 러너용),
+    /// 설정이 켜져 있으면 고온 · 배터리 부족 알림을 보낸다. 화면이 꺼져 있으면 건너뛴다.
     fn check_system_alerts(&mut self, shared: &Shared) {
-        if !shared.sys_alerts.load(Ordering::Relaxed) || shared.screen_off.load(Ordering::Relaxed) {
+        if shared.screen_off.load(Ordering::Relaxed) {
             return;
         }
         if self.sys_checked.is_some_and(|t| t.elapsed() < SYS_ALERT_INTERVAL) {
@@ -121,8 +122,18 @@ impl Collector {
         self.sys_checked = Some(Instant::now());
 
         // 메뉴가 닫혀 있으면 온도를 읽지 않으므로 여기서 직접 읽는다 (센서 목록은 캐시됨).
-        let temp = self.thermal.read().cpu_temp;
-        let bat = shared.lock().bat.as_ref().map(|b| (b.pct, b.plugged));
+        let thermal = self.thermal.read();
+        let temp = thermal.cpu_temp;
+        let bat = {
+            let mut s = shared.lock();
+            if thermal.cpu_temp > 0.0 {
+                s.thermal = thermal;
+            }
+            s.bat.as_ref().map(|b| (b.pct, b.plugged))
+        };
+        if !shared.sys_alerts.load(Ordering::Relaxed) {
+            return;
+        }
 
         let mut alerts = Vec::new();
         alerts.extend(self.sys_alerts.check_temp(temp, crate::ai::time::now_unix()));

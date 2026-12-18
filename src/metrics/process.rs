@@ -18,16 +18,18 @@ pub fn refresh(sys: &mut System) {
 }
 
 pub fn top(sys: &System, n: usize) -> TopStats {
-    let mut rows: Vec<(String, f64, f64)> = sys
+    let mut rows: Vec<(String, f64, f64, u32)> = sys
         .processes()
-        .values()
-        .map(|p| (p.name().to_string_lossy().into_owned(), p.cpu_usage() as f64, p.memory() as f64 / MB))
+        .iter()
+        .map(|(pid, p)| {
+            (p.name().to_string_lossy().into_owned(), p.cpu_usage() as f64, p.memory() as f64 / MB, pid.as_u32())
+        })
         .collect();
 
     rows.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let cpu = rows.iter().take(n).map(|r| (r.0.clone(), r.1)).collect();
+    let cpu = rows.iter().take(n).map(|r| (r.0.clone(), r.1, r.3)).collect();
     rows.sort_by(|a, b| b.2.total_cmp(&a.2));
-    let mem = rows.iter().take(n).map(|r| (r.0.clone(), r.2)).collect();
+    let mem = rows.iter().take(n).map(|r| (r.0.clone(), r.2, r.3)).collect();
     TopStats { cpu, mem }
 }
 
@@ -70,5 +72,37 @@ impl OllamaTracker {
             }
         }
         best_mem.filter(|m| *m > 0).map(|m| OllamaProc { total_cpu, mem_mb: m as f64 / MB })
+    }
+}
+
+extern "C" {
+    /// libproc (libSystem): PID 의 프로세스 이름
+    fn proc_name(pid: libc::c_int, buffer: *mut libc::c_void, buffersize: u32) -> libc::c_int;
+}
+
+fn name_of(pid: u32) -> Option<String> {
+    let mut buf = [0u8; 256];
+    // SAFETY: buf 는 크기를 넘겨준 유효한 버퍼.
+    let n = unsafe { proc_name(pid as libc::c_int, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    (n > 0).then(|| String::from_utf8_lossy(&buf[..n as usize]).into_owned())
+}
+
+/// 프로세스에 SIGTERM 을 보낸다. 그 사이 PID 가 다른 프로세스로 바뀌었으면 보내지 않는다.
+pub fn terminate(pid: u32, expected_name: &str) -> Result<(), String> {
+    let current = name_of(pid).ok_or_else(|| format!("{expected_name} (PID {pid}) 은(는) 이미 종료되었습니다."))?;
+    // proc_name 은 이름을 짧게 자를 수 있어 앞부분이 같으면 같은 프로세스로 본다.
+    if !(expected_name.starts_with(&current) || current.starts_with(expected_name)) {
+        return Err(format!("PID {pid} 가 이제 다른 프로세스({current})라서 종료하지 않았습니다."));
+    }
+    // SAFETY: 단순 시스템 호출.
+    if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } == 0 {
+        Ok(())
+    } else {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::EPERM) {
+            Err(format!("{expected_name} 은(는) 다른 사용자/시스템 프로세스라 권한이 없습니다."))
+        } else {
+            Err(format!("{expected_name}: {err}"))
+        }
     }
 }
