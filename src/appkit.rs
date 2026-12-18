@@ -587,6 +587,14 @@ pub fn set_item_image(item: &AnyObject, image: Option<&AnyObject>) {
     let _: () = unsafe { msg_send![item, setImage: image] };
 }
 
+pub fn set_tag(item: &AnyObject, tag: isize) {
+    let _: () = unsafe { msg_send![item, setTag: tag] };
+}
+
+pub fn item_tag(item: &AnyObject) -> isize {
+    unsafe { msg_send![item, tag] }
+}
+
 pub fn set_submenu(item: &AnyObject, submenu: &AnyObject) {
     let _: () = unsafe { msg_send![item, setSubmenu: submenu] };
 }

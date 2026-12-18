@@ -38,6 +38,18 @@ pub fn rate(kb: f64) -> String {
     }
 }
 
+/// 메뉴 막대용 짧은 속도 표기 (KB/s 입력): "0K", "35K", "1.2M", "12M"
+pub fn compact_rate(kb: f64) -> String {
+    let kb = kb.max(0.0);
+    if kb >= 10.0 * 1024.0 {
+        format!("{:.0}M", kb / 1024.0)
+    } else if kb >= 1000.0 {
+        format!("{:.1}M", kb / 1024.0)
+    } else {
+        format!("{kb:.0}K")
+    }
+}
+
 /// 애니메이션 프레임 간격(초): 부하가 높을수록 빠르게 달린다.
 pub fn animation_interval(load_pct: f64) -> f64 {
     match load_pct {
@@ -73,5 +85,14 @@ mod tests {
     fn truncation() {
         assert_eq!(truncate_pad("abc", 18, 5), "abc  ");
         assert_eq!(truncate_pad("abcdefghij", 3, 4), "abc ");
+    }
+
+    #[test]
+    fn compact_rates() {
+        assert_eq!(compact_rate(0.0), "0K");
+        assert_eq!(compact_rate(35.4), "35K");
+        assert_eq!(compact_rate(1536.0), "1.5M");
+        assert_eq!(compact_rate(20480.0), "20M");
+        assert_eq!(compact_rate(-3.0), "0K");
     }
 }

@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -24,7 +24,8 @@ const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 const BETA: &str = "oauth-2025-04-20";
 /// Keychain 접근이 거부되면 이 시간 동안 다시 묻지 않는다 (대화상자 반복 방지).
 /// 다시 시도하려면 RunCat 을 재시작하면 된다.
-const KEYCHAIN_BACKOFF: Duration = Duration::from_secs(24 * 60 * 60);
+/// 벽시계(unix 초) 기준: Instant 는 잠자기 동안 멈춰 실제로는 며칠씩 늘어날 수 있다.
+const KEYCHAIN_BACKOFF_SECS: i64 = 24 * 60 * 60;
 /// security 의 errSecItemNotFound 종료 코드
 const SECURITY_NOT_FOUND: i32 = 44;
 /// Keychain 허용 대화상자에 응답하지 않으면 이 시간 뒤 포기 (거부로 간주)
@@ -45,7 +46,8 @@ impl Creds {
 
 pub struct Claude {
     creds: Option<Creds>,
-    keychain_blocked_until: Option<Instant>,
+    /// unix 초
+    keychain_blocked_until: Option<i64>,
 }
 
 enum KeychainRead {
@@ -104,7 +106,7 @@ impl Claude {
     }
 
     fn load_creds(&mut self) -> Option<Creds> {
-        let keychain_allowed = self.keychain_blocked_until.map_or(true, |t| Instant::now() >= t);
+        let keychain_allowed = self.keychain_blocked_until.map_or(true, |t| now_unix() >= t);
         if keychain_allowed {
             match read_keychain() {
                 KeychainRead::Found(json) => {
@@ -113,7 +115,7 @@ impl Claude {
                     }
                 }
                 KeychainRead::NotFound => {}
-                KeychainRead::Denied => self.keychain_blocked_until = Some(Instant::now() + KEYCHAIN_BACKOFF),
+                KeychainRead::Denied => self.keychain_blocked_until = Some(now_unix() + KEYCHAIN_BACKOFF_SECS),
             }
         }
         let json = std::fs::read_to_string(credentials_file()?).ok()?;

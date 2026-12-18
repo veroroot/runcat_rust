@@ -16,7 +16,7 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 
 use crate::appkit::{self, Id, Size};
-use crate::format::{animation_interval, bar, label, rate, thousands, truncate_pad};
+use crate::format::{animation_interval, bar, compact_rate, label, rate, thousands, truncate_pad};
 use crate::ai::{self, time::reset_in};
 use crate::graph;
 use crate::notify;
@@ -30,7 +30,60 @@ const LAYER_TICK: f64 = 1.0;
 const METRICS_BAR_INTERVAL: Duration = Duration::from_secs(2);
 
 const KEY_AI_ALERTS: &str = "aiUsageAlerts";
-const KEY_METRICS_BAR: &str = "menuBarMetrics";
+/// 예전 버전의 "CPU · 메모리 % 표시" 설정 (새 항목별 설정의 초기값으로만 사용)
+const KEY_METRICS_BAR_LEGACY: &str = "menuBarMetrics";
+
+/// 메뉴 막대에 표시할 수 있는 지표 (순서 = 표시 순서 = 메뉴 항목 tag)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BarMetric {
+    Cpu,
+    Gpu,
+    Mem,
+    Net,
+    Ai(usize),
+}
+
+const BAR_METRICS: [BarMetric; 7] = [
+    BarMetric::Cpu,
+    BarMetric::Gpu,
+    BarMetric::Mem,
+    BarMetric::Net,
+    BarMetric::Ai(0),
+    BarMetric::Ai(1),
+    BarMetric::Ai(2),
+];
+
+impl BarMetric {
+    fn key(self) -> String {
+        match self {
+            BarMetric::Cpu => "menuBar.cpu".into(),
+            BarMetric::Gpu => "menuBar.gpu".into(),
+            BarMetric::Mem => "menuBar.mem".into(),
+            BarMetric::Net => "menuBar.net".into(),
+            BarMetric::Ai(i) => format!("menuBar.ai.{}", ai::PROVIDERS[i].to_lowercase()),
+        }
+    }
+
+    fn title(self) -> String {
+        match self {
+            BarMetric::Cpu => "CPU 사용률".into(),
+            BarMetric::Gpu => "GPU 사용률".into(),
+            BarMetric::Mem => "메모리 사용률".into(),
+            BarMetric::Net => "네트워크 속도 (↓ 받기 ↑ 보내기)".into(),
+            BarMetric::Ai(i) => format!("{} 사용량 (가장 높은 한도)", ai::PROVIDERS[i]),
+        }
+    }
+
+    fn symbol(self) -> &'static str {
+        match self {
+            BarMetric::Cpu => "cpu",
+            BarMetric::Gpu => "square.stack.3d.up",
+            BarMetric::Mem => "memorychip",
+            BarMetric::Net => "network",
+            BarMetric::Ai(_) => "sparkles",
+        }
+    }
+}
 const KEY_LEGACY_ANIMATION: &str = "legacyIconAnimation";
 const ICON_HEIGHT: f64 = 16.0;
 const TOP_ROWS: usize = 3;
@@ -45,6 +98,16 @@ const FRAME_PNGS: [&[u8]; 5] = [
     include_bytes!("../assets/frames/frame_3.png"),
     include_bytes!("../assets/frames/frame_4.png"),
 ];
+
+/// AI 서비스의 가장 높은 한도 사용률 (리셋 시각이 지난 한도는 제외). 값이 없으면 None.
+fn ai_peak(status: &AiStatus) -> Option<f64> {
+    let AiStatus::Ok(u) = status else { return None };
+    if u.bars.is_empty() {
+        return None;
+    }
+    let now = ai::time::now_unix();
+    u.bars.iter().filter(|b| b.reset_at.is_none_or(|r| r > now)).map(|b| b.pct).reduce(f64::max).or(Some(0.0))
+}
 
 /// "3분 전", "2시간 전"
 fn ago(unix: i64) -> String {
@@ -319,7 +382,10 @@ pub struct Ivars {
     login_item_error: Cell<Option<&'static str>>,
     /// 설정 하위 메뉴 항목
     ai_alerts_item: Id,
-    metrics_bar_item: Id,
+    /// "메뉴 막대 표시" 하위 메뉴 항목들 (BAR_METRICS 순서)
+    bar_items: Vec<Id>,
+    /// 항목별 켜짐 여부 (BAR_METRICS 순서)
+    bar_on: RefCell<Vec<bool>>,
     /// 메뉴 막대 지표(CPU·메모리 %)용 두 번째 상태 항목
     metrics_status: RefCell<Option<(Id, Id)>>,
     metrics_updated: Cell<Option<Instant>>,
@@ -358,9 +424,9 @@ define_class!(
             guard(|| self.toggle_ai_alerts());
         }
 
-        #[unsafe(method(toggleMetricsBar:))]
-        fn on_toggle_metrics_bar(&self, _sender: &AnyObject) {
-            guard(|| self.toggle_metrics_bar());
+        #[unsafe(method(toggleBarMetric:))]
+        fn on_toggle_bar_metric(&self, sender: &AnyObject) {
+            guard(|| self.toggle_bar_metric(appkit::item_tag(sender)));
         }
 
         #[unsafe(method(toggleLoginItem:))]
@@ -418,7 +484,8 @@ impl Controller {
             login_item: appkit::new_info_item(),
             login_item_error: Cell::new(None),
             ai_alerts_item: appkit::new_info_item(),
-            metrics_bar_item: appkit::new_info_item(),
+            bar_items: BAR_METRICS.iter().map(|_| appkit::new_info_item()).collect(),
+            bar_on: RefCell::new(vec![false; BAR_METRICS.len()]),
             metrics_status: RefCell::new(None),
             metrics_updated: Cell::new(None),
             items: Items::new(),
@@ -452,15 +519,28 @@ impl Controller {
         appkit::set_action(&iv.ai_alerts_item, sel!(toggleAiAlerts:), self.target());
         appkit::set_title(&iv.ai_alerts_item, "AI 사용량 경고 알림 (80% · 95%)");
         appkit::set_item_image(&iv.ai_alerts_item, appkit::symbol("bell").as_deref());
-        appkit::set_action(&iv.metrics_bar_item, sel!(toggleMetricsBar:), self.target());
-        appkit::set_title(&iv.metrics_bar_item, "메뉴 막대에 CPU · 메모리 % 표시");
-        appkit::set_item_image(&iv.metrics_bar_item, appkit::symbol("menubar.rectangle").as_deref());
+        // 메뉴 막대 표시 하위 메뉴
+        let bar_parent = appkit::new_info_item();
+        appkit::set_title(&bar_parent, "메뉴 막대 표시");
+        appkit::set_enabled(&bar_parent, true);
+        appkit::set_item_image(&bar_parent, appkit::symbol("menubar.rectangle").as_deref());
+        let bar_menu = appkit::new_menu();
+        for (i, (metric, item)) in BAR_METRICS.iter().zip(&iv.bar_items).enumerate() {
+            appkit::set_title(item, &metric.title());
+            appkit::set_item_image(item, appkit::symbol(metric.symbol()).as_deref());
+            appkit::set_action(item, sel!(toggleBarMetric:), self.target());
+            appkit::set_tag(item, i as isize);
+            appkit::set_enabled(item, true);
+            if i == 4 {
+                appkit::menu_add(&bar_menu, &appkit::separator());
+            }
+            appkit::menu_add(&bar_menu, item);
+        }
+        appkit::set_submenu(&bar_parent, &bar_menu);
         appkit::set_action(&iv.login_item, sel!(toggleLoginItem:), self.target());
         appkit::set_item_image(&iv.login_item, appkit::symbol("arrow.right.circle").as_deref());
-        for item in [&iv.ai_alerts_item, &iv.metrics_bar_item] {
-            appkit::set_enabled(item, true);
-        }
-        for item in [&iv.ai_alerts_item, &iv.metrics_bar_item, &iv.login_item] {
+        appkit::set_enabled(&iv.ai_alerts_item, true);
+        for item in [&iv.ai_alerts_item, &bar_parent, &iv.login_item] {
             appkit::menu_add(&submenu, item);
         }
         appkit::set_submenu(&settings, &submenu);
@@ -475,11 +555,16 @@ impl Controller {
         let ai_alerts = self.shared().ai_alerts.load(Ordering::Relaxed);
         appkit::set_checked(&iv.ai_alerts_item, ai_alerts);
         notify::init(appkit::running_from_app_bundle());
-        let metrics_bar = appkit::defaults_bool(KEY_METRICS_BAR, false);
-        appkit::set_checked(&iv.metrics_bar_item, metrics_bar);
-        if metrics_bar {
-            self.show_metrics_bar(true);
+        let legacy = appkit::defaults_bool(KEY_METRICS_BAR_LEGACY, false);
+        {
+            let mut on = iv.bar_on.borrow_mut();
+            for (i, metric) in BAR_METRICS.iter().enumerate() {
+                let default = legacy && matches!(metric, BarMetric::Cpu | BarMetric::Mem);
+                on[i] = appkit::defaults_bool(&metric.key(), default);
+                appkit::set_checked(&iv.bar_items[i], on[i]);
+            }
         }
+        self.apply_bar_metrics();
 
         // 그래프 범례
         let st = &iv.styles;
@@ -535,17 +620,37 @@ impl Controller {
         appkit::set_checked(&iv.ai_alerts_item, on);
     }
 
-    fn toggle_metrics_bar(&self) {
-        let on = self.ivars().metrics_status.borrow().is_none();
-        appkit::defaults_set_bool(KEY_METRICS_BAR, on);
-        appkit::set_checked(&self.ivars().metrics_bar_item, on);
-        self.show_metrics_bar(on);
+    fn toggle_bar_metric(&self, tag: isize) {
+        let iv = self.ivars();
+        let Some(metric) = usize::try_from(tag).ok().and_then(|i| BAR_METRICS.get(i).map(|m| (i, *m))) else {
+            return;
+        };
+        let (i, metric) = metric;
+        let on = {
+            let mut v = iv.bar_on.borrow_mut();
+            v[i] = !v[i];
+            v[i]
+        };
+        appkit::defaults_set_bool(&metric.key(), on);
+        appkit::set_checked(&iv.bar_items[i], on);
+        self.apply_bar_metrics();
     }
 
-    fn show_metrics_bar(&self, on: bool) {
+    /// 켜진 지표가 있으면 상태 항목을 만들고, 없으면 없앤다.
+    fn apply_bar_metrics(&self) {
         let iv = self.ivars();
+        let (any, net) = {
+            let on = iv.bar_on.borrow();
+            (on.iter().any(|b| *b), BAR_METRICS.iter().zip(on.iter()).any(|(m, b)| *b && *m == BarMetric::Net))
+        };
+        // 네트워크는 평소 메뉴가 열렸을 때만 측정하므로 수집 스레드에 알린다.
+        self.shared().net_in_bar.store(net, Ordering::Relaxed);
+        if net {
+            self.shared().collector.wake();
+        }
+
         let mut slot = iv.metrics_status.borrow_mut();
-        match (on, slot.is_some()) {
+        match (any, slot.is_some()) {
             (true, false) => {
                 let item = appkit::new_status_item();
                 if let Some(button) = appkit::status_item_button(&item) {
@@ -564,7 +669,8 @@ impl Controller {
         self.update_metrics_bar();
     }
 
-    /// 메뉴 막대 지표: "CPU 23%  MEM 61%" (85% 이상은 빨강, 70% 이상은 주황).
+    /// 메뉴 막대 지표: "CPU 23%  MEM 61%  ↓1.2M ↑35K  Claude 45%"
+    /// (사용률은 70% 주황 / 85% 빨강)
     fn update_metrics_bar(&self) {
         let iv = self.ivars();
         let slot = iv.metrics_status.borrow();
@@ -573,18 +679,46 @@ impl Controller {
             return;
         }
         iv.metrics_updated.set(Some(Instant::now()));
-        let (cpu, mem) = {
+
+        // (라벨, 값, 색) 목록
+        let mut parts: Vec<(String, String, Tone)> = Vec::new();
+        {
             let s = self.shared().lock();
-            (s.cpu, s.mem)
-        };
+            let on = iv.bar_on.borrow();
+            let pct = |label: &str, v: f64| (label.to_string(), format!("{v:.0}%"), usage(v));
+            for (metric, _) in BAR_METRICS.iter().zip(on.iter()).filter(|(_, b)| **b) {
+                match *metric {
+                    BarMetric::Cpu => parts.push(pct("CPU ", s.cpu)),
+                    BarMetric::Gpu => parts.push(pct("GPU ", s.gpu.device as f64)),
+                    BarMetric::Mem => parts.push(pct("MEM ", s.mem)),
+                    BarMetric::Net => parts.push((
+                        String::new(),
+                        format!("↓{} ↑{}", compact_rate(s.net.down_kb), compact_rate(s.net.up_kb)),
+                        Tone::Normal,
+                    )),
+                    BarMetric::Ai(i) => {
+                        if let Some(v) = ai_peak(&s.ai[i]) {
+                            parts.push(pct(&format!("{} ", ai::PROVIDERS[i]), v));
+                        }
+                    }
+                }
+            }
+        }
+        if parts.is_empty() {
+            // AI 만 골랐는데 로그인 정보가 없는 경우 등
+            parts.push((String::new(), "--".into(), Tone::Normal));
+        }
+
         let st = &iv.styles;
-        let cpu_s = format!("{cpu:.0}%");
-        let mem_s = format!("{mem:.0}%");
-        let astr = appkit::attributed(
-            &[("CPU ", None), (cpu_s.as_str(), st.tone(usage(cpu))), ("  MEM ", None), (mem_s.as_str(), st.tone(usage(mem)))],
-            &st.metrics_font,
-            &st.title.color,
-        );
+        let mut segs: Vec<(&str, Option<&AnyObject>)> = Vec::new();
+        for (i, (label, value, tone)) in parts.iter().enumerate() {
+            if i > 0 {
+                segs.push(("  ", None));
+            }
+            segs.push((label.as_str(), None));
+            segs.push((value.as_str(), st.tone(*tone)));
+        }
+        let astr = appkit::attributed(&segs, &st.metrics_font, &st.title.color);
         appkit::set_button_attributed_title(button, &astr);
     }
 

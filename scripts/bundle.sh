@@ -2,6 +2,11 @@
 # RunCat.app 번들 생성 (메뉴바 전용 앱: Dock 아이콘 없음)
 #   ./scripts/bundle.sh            # 현재 아키텍처
 #   ./scripts/bundle.sh universal  # Apple Silicon + Intel 유니버설 바이너리
+#
+# 서명: 기본은 ad-hoc. 고정된 인증서로 서명하면 업데이트해도 macOS 가 같은 앱으로 인식해
+#       로그인 항목 · 알림 허용을 다시 묻지 않는다.
+#   CODESIGN_IDENTITY="RunCat Local" ./scripts/bundle.sh
+#   (사용 가능한 인증서: security find-identity -v -p codesigning)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -48,7 +53,14 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# 로컬 실행용 ad-hoc 서명 (Apple Silicon 은 서명 없는 바이너리를 실행하지 않음)
-codesign --force --deep --sign - "$OUT" >/dev/null 2>&1 || true
+if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
+  # 지정한 인증서로 서명 (실패하면 중단해 잘못된 번들이 설치되지 않게 함)
+  codesign --force --deep --sign "$CODESIGN_IDENTITY" "$OUT"
+  echo "서명: $CODESIGN_IDENTITY"
+else
+  # 로컬 실행용 ad-hoc 서명 (Apple Silicon 은 서명 없는 바이너리를 실행하지 않음)
+  codesign --force --deep --sign - "$OUT" >/dev/null 2>&1 || true
+  echo "서명: ad-hoc (업데이트 후 로그인 항목 허용을 다시 물을 수 있음 — README 참고)"
+fi
 
 echo "생성 완료: $OUT"

@@ -11,10 +11,10 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use block2::RcBlock;
-use objc2::rc::{autoreleasepool, Allocated};
-use objc2::runtime::{AnyObject, Bool};
-use objc2::{class, msg_send};
+use block2::{Block, RcBlock};
+use objc2::rc::{autoreleasepool, Allocated, Retained};
+use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol};
+use objc2::{class, define_class, msg_send, AllocAnyThread};
 
 use crate::ai::time::reset_in;
 use crate::appkit::{ns_string, Id};
@@ -140,6 +140,35 @@ impl AlertTracker {
 
 // ── 전달 ──────────────────────────────────────────────────────────────
 
+/// UNNotificationPresentationOptionSound | List | Banner
+const PRESENT_OPTIONS: usize = (1 << 1) | (1 << 3) | (1 << 4);
+
+define_class!(
+    // SAFETY: NSObject 는 서브클래싱 제약이 없고, Drop 을 구현하지 않는다.
+    // UserNotifications 가 임의의 스레드에서 호출하므로 MainThreadOnly 가 아니다.
+    #[unsafe(super(NSObject))]
+    #[name = "RunCatRustNotificationDelegate"]
+    struct NotificationDelegate;
+
+    unsafe impl NSObjectProtocol for NotificationDelegate {}
+
+    impl NotificationDelegate {
+        /// 앱이 활성 상태(메뉴가 열려 있는 등)여도 배너를 띄운다.
+        /// 기본 동작은 활성 앱의 알림을 화면에 표시하지 않는 것이다.
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn will_present(&self, _center: &AnyObject, _notification: &AnyObject, handler: &Block<dyn Fn(usize)>) {
+            handler.call((PRESENT_OPTIONS,));
+        }
+    }
+);
+
+impl NotificationDelegate {
+    fn new() -> Retained<Self> {
+        let this = Self::alloc().set_ivars(());
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
 static USE_USER_NOTIFICATIONS: OnceLock<bool> = OnceLock::new();
 
 /// 앱 시작 시 메인 스레드에서 한 번 호출. .app 이면 알림 권한을 요청한다.
@@ -151,6 +180,10 @@ pub fn init(running_from_bundle: bool) {
     }
     unsafe {
         let center: Id = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
+        // delegate 는 약한 참조라 앱이 끝날 때까지 살려 둔다 (한 번만 만든다).
+        let delegate = NotificationDelegate::new();
+        let _: () = msg_send![&*center, setDelegate: &*delegate];
+        std::mem::forget(delegate);
         let handler = RcBlock::new(|_granted: Bool, _error: *mut AnyObject| {});
         // UNAuthorizationOptionSound(1<<1) | UNAuthorizationOptionAlert(1<<2)
         let options: usize = (1 << 1) | (1 << 2);

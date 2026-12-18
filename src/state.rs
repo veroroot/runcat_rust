@@ -201,6 +201,8 @@ pub struct Shared {
     pub ai: Signal,
     /// 설정: AI 사용량 경고 알림 (메인 스레드가 설정, AI 스레드가 읽음)
     pub ai_alerts: AtomicBool,
+    /// 설정: 메뉴 막대에 네트워크 속도 표시 → 메뉴가 닫혀 있어도 네트워크를 측정
+    pub net_in_bar: AtomicBool,
 }
 
 impl Shared {
