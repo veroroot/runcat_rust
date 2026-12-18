@@ -52,24 +52,62 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
     `brew uninstall rust` 후 [rustup](https://rustup.rs)으로 설치하는 것을 권장합니다.
   - 1.88이 필요한 이유: HTTPS 라이브러리(ureq)의 하위 의존성(url → idna → icu)이 edition 2024 / Rust 1.88을 요구합니다.
 
-## 빌드 · 실행
+## 빌드
 
 ```bash
 cd runcat_rust
-cargo run --release            # 바로 실행 (터미널에 붙어서 동작)
+cargo run --release            # 개발용: 바로 실행 (터미널에 붙어서 동작, Ctrl+C 로 종료)
 
 ./scripts/bundle.sh            # target/release/RunCat.app 생성
-./scripts/bundle.sh universal  # Apple Silicon + Intel 유니버설
-open target/release/RunCat.app
+./scripts/bundle.sh universal  # Apple Silicon + Intel 유니버설 바이너리
 ```
 
-### 로그인 시 자동 실행
+## 사용 방법
 
-1. `./scripts/bundle.sh`로 만든 `RunCat.app`을 `/Applications`로 옮기고 실행합니다.
-2. 메뉴에서 **로그인 시 자동 실행**을 체크합니다 (macOS 13 이상).
-   - macOS가 허용을 요구하면 시스템 설정 → 일반 → 로그인 항목이 자동으로 열립니다. 거기서 RunCat을 켜 주세요.
-   - `cargo run`처럼 `.app` 밖에서 실행하면 이 항목은 비활성화됩니다.
-   - 앱 위치를 옮기면 체크를 해제했다가 다시 체크하세요.
+### 1. 설치 (`/Applications`로 이동)
+
+```bash
+cd runcat_rust
+./scripts/bundle.sh                          # RunCat.app 생성
+pkill -x RunCat || true                      # 실행 중인 RunCat 종료 (없으면 무시)
+rm -rf /Applications/RunCat.app              # 이전 버전 제거 (처음 설치면 무시됨)
+mv target/release/RunCat.app /Applications/  # Applications 로 이동
+open /Applications/RunCat.app                # 실행
+```
+
+메뉴 막대에 고양이 아이콘이 나타나면 설치 완료입니다. Dock에는 아이콘이 생기지 않습니다.
+
+### 2. 메뉴 보기
+
+고양이 아이콘을 클릭하면 CPU·GPU·메모리·디스크·배터리·네트워크, Top 프로세스, AI 서비스 사용량, Ollama 상태가 표시됩니다.
+메뉴가 열려 있는 동안 1초마다 갱신됩니다. 고양이는 CPU/GPU 부하가 높을수록 빨리 달립니다.
+
+### 3. 로그인 시 자동 실행
+
+1. 메뉴에서 **로그인 시 자동 실행**을 체크합니다 (macOS 13 이상).
+2. macOS가 허용을 요구하면 시스템 설정 → 일반 → 로그인 항목이 자동으로 열립니다. 거기서 RunCat을 켜 주세요.
+
+- `/Applications`에 설치한 `RunCat.app`으로 실행했을 때만 사용할 수 있습니다 (`cargo run`으로 실행하면 비활성화).
+- 앱 위치를 옮겼다면 체크를 해제했다가 다시 체크하세요.
+
+### 4. 업데이트
+
+```bash
+cd runcat_rust
+git pull
+./scripts/bundle.sh
+pkill -x RunCat || true
+rm -rf /Applications/RunCat.app
+mv target/release/RunCat.app /Applications/
+open /Applications/RunCat.app
+```
+
+같은 위치(`/Applications/RunCat.app`)에 덮어쓰므로 로그인 시 자동 실행 설정은 그대로 유지됩니다.
+
+### 5. 종료 · 제거
+
+- 종료: 메뉴의 **Quit** (또는 메뉴를 연 상태에서 ⌘Q)
+- 제거: 메뉴에서 **로그인 시 자동 실행** 체크 해제 → Quit → `rm -rf /Applications/RunCat.app`
 
 ### 중복 실행 방지
 
