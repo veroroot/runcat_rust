@@ -762,8 +762,12 @@ pub fn set_view_frame(view: &AnyObject, frame: Rect) {
     let _: () = unsafe { msg_send![view, setFrame: frame] };
 }
 
-pub fn set_view_hidden(view: &AnyObject, hidden: bool) {
-    let _: () = unsafe { msg_send![view, setHidden: hidden] };
+/// NSAutoresizingMaskOptions: 부모 크기가 바뀔 때 어떻게 따라갈지
+pub const RESIZE_MIN_X: usize = 1; // 오른쪽에 붙어 있기 (왼쪽 여백이 늘어남)
+pub const RESIZE_WIDTH: usize = 2; // 폭이 같이 늘어남
+
+pub fn set_autoresizing(view: &AnyObject, mask: usize) {
+    let _: () = unsafe { msg_send![view, setAutoresizingMask: mask] };
 }
 
 /// 둥근 모서리 배경 (레이어). 색은 sRGB + 투명도.

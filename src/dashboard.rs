@@ -2,6 +2,8 @@
 //!
 //! 둥근 카드 안에 CPU · GPU · 메모리 · 디스크 · 배터리 · 네트워크 행을 두고,
 //! 각 행은 [아이콘] [이름 / 세부 정보] [값 / 미니 그래프 또는 막대] 로 구성한다.
+//! 메뉴 폭은 가장 긴 항목(AI 사용량 줄 등)에 맞춰지므로, 카드는 메뉴 폭을 따라 늘어나게 한다:
+//! 카드 · 구분선 · 세부 정보는 폭이 늘어나고, 값 · 그래프는 오른쪽 끝에 붙어 있다.
 //! 레이아웃 아이디어는 RunCatNeo 대시보드를 참고했고, 코드는 AppKit 기본 뷰로 새로 만들었다.
 
 use std::cell::RefCell;
@@ -95,6 +97,8 @@ impl Dashboard {
         let card_h = HEIGHT - MARGIN * 2.0;
         let card = appkit::new_view(top_rect(HEIGHT, MARGIN, MARGIN, WIDTH - MARGIN * 2.0, card_h));
         appkit::set_view_background(&card, &OwnedCGColor::srgb(0.5, 0.5, 0.5, 0.12), 10.0);
+        appkit::set_autoresizing(&view, appkit::RESIZE_WIDTH);
+        appkit::set_autoresizing(&card, appkit::RESIZE_WIDTH);
         appkit::add_subview(&view, &card);
 
         let colors = Colors {
@@ -117,6 +121,7 @@ impl Dashboard {
             if i > 0 {
                 let line = appkit::new_view(top_rect(card_h, 40.0, top, cw - 52.0, 1.0));
                 appkit::set_view_background(&line, &OwnedCGColor::srgb(0.5, 0.5, 0.5, 0.25), 0.0);
+                appkit::set_autoresizing(&line, appkit::RESIZE_WIDTH);
                 appkit::add_subview(&card, &line);
             }
             let icon = appkit::new_image_view(top_rect(card_h, 12.0, top + 11.0, 20.0, 20.0));
@@ -140,6 +145,9 @@ impl Dashboard {
                 top_rect(card_h, 40.0, top + 24.0, chart_x - 46.0, 15.0),
             );
             let chart = appkit::new_image_view(top_rect(card_h, chart_x, top + 23.0, graph::SPARK_W, graph::SPARK_H));
+            appkit::set_autoresizing(&detail, appkit::RESIZE_WIDTH);
+            appkit::set_autoresizing(&value, appkit::RESIZE_MIN_X);
+            appkit::set_autoresizing(&chart, appkit::RESIZE_MIN_X);
             for v in [&icon, &title, &value, &detail, &chart] {
                 appkit::add_subview(&card, v);
             }
