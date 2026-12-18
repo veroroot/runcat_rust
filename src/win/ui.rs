@@ -65,7 +65,8 @@ const DASH_W: f32 = 380.0;
 const DASH_H: f32 = 600.0;
 const SETTINGS_W: f32 = 500.0;
 const SETTINGS_H: f32 = 660.0;
-const CHART_W: f32 = 120.0;
+/// 지표 이름 칸 폭. 그래프 · 막대는 남은 폭을 모두 쓴다.
+const LABEL_W: f32 = 118.0;
 const CHART_H: f32 = 22.0;
 const NET_HISTORY: usize = 60;
 
@@ -288,7 +289,7 @@ fn load_color(pct: f64, normal: Color32) -> Color32 {
 }
 
 fn sparkline(ui: &mut egui::Ui, values: &[f64], max: f64, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(CHART_W, CHART_H), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), CHART_H), Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(rect, 3.0, ui.visuals().faint_bg_color);
     if values.len() < 2 || max <= 0.0 {
@@ -326,23 +327,24 @@ enum Chart<'a> {
 fn metric_row(ui: &mut egui::Ui, title: &str, detail: &str, value: &str, value_color: Color32, chart: Chart) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
+            ui.set_width(LABEL_W);
             ui.label(RichText::new(title).strong());
-            ui.label(RichText::new(detail).small().weak());
+            ui.add(egui::Label::new(RichText::new(detail).small().weak()).truncate());
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.vertical(|ui| {
-                ui.set_width(CHART_W);
-                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                    ui.label(RichText::new(value).strong().monospace().color(value_color));
-                });
-                match chart {
-                    Chart::Spark(v, max, c) => sparkline(ui, v, max, c),
-                    Chart::Bar(p, c) => {
-                        ui.add_space(6.0);
-                        bar(ui, p, c, CHART_W);
-                    }
-                }
+        // 남은 폭 전체: 값은 오른쪽 정렬, 그래프 · 막대는 왼쪽 끝부터 오른쪽 끝까지
+        ui.vertical(|ui| {
+            let width = ui.available_width();
+            ui.set_width(width);
+            ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+                ui.label(RichText::new(value).strong().monospace().color(value_color));
             });
+            match chart {
+                Chart::Spark(v, max, c) => sparkline(ui, v, max, c),
+                Chart::Bar(p, c) => {
+                    ui.add_space(6.0);
+                    bar(ui, p, c, width);
+                }
+            }
         });
     });
     ui.separator();
@@ -484,12 +486,16 @@ impl UiApp<'_> {
                     for (i, b) in u.bars.iter().enumerate() {
                         ui.horizontal(|ui| {
                             ui.add_sized([70.0, 16.0], egui::Label::new(RichText::new(&b.label).monospace().small()));
-                            bar(ui, b.pct, load_color(b.pct, CPU), 120.0);
                             let mut right = format!("{:.0}%", b.pct);
                             if let Some(r) = b.reset_at {
                                 right.push_str(&format!(" · {}", time::reset_in(r)));
                             }
-                            ui.label(RichText::new(right).small());
+                            // 오른쪽 끝에 값, 그 사이 남은 폭은 막대로 채운다.
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(RichText::new(right).small());
+                                let width = (ui.available_width() - 6.0).max(40.0);
+                                bar(ui, b.pct, load_color(b.pct, CPU), width);
+                            });
                         });
                         if let Some(Some(eta)) = u.forecast.get(i) {
                             ui.label(
