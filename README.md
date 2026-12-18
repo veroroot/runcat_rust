@@ -80,7 +80,7 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
     (자동으로 받지 않으면 `rustup toolchain install` 을 한 번 실행하세요.)
   - Homebrew 등으로 설치한 Rust는 이 파일을 무시합니다. `rustc --version`이 1.95 미만이면
     `brew uninstall rust` 후 [rustup](https://rustup.rs)으로 설치하는 것을 권장합니다.
-  - 1.95가 필요한 이유: Windows 트레이 라이브러리(tray-icon)가 1.92+, 이후 쓸 화면 라이브러리(egui)가 1.95+ 를 요구합니다.
+  - 1.95가 필요한 이유: Windows 트레이 라이브러리(tray-icon)가 1.92+, 화면 라이브러리(egui)가 1.95+ 를 요구합니다.
 
 ## 빌드
 
@@ -97,8 +97,13 @@ cargo run --release            # 개발용: 바로 실행 (터미널에 붙어�
 ### 1. 설치 (`/Applications`로 이동)
 
 **빌드된 앱 받기**: [Releases](https://github.com/veroroot/runcat_rust/releases) 의 `RunCat-x.y.z-macos-universal.zip` 을 풀어
-`RunCat.app` 을 `/Applications` 로 옮깁니다. 서명 · 공증하지 않은 앱이라 처음 한 번은 **우클릭 → 열기** 를 하거나
-`xattr -dr com.apple.quarantine /Applications/RunCat.app` 을 실행하세요.
+`RunCat.app` 을 `/Applications` 로 옮깁니다. Apple 공증을 받지 않은 앱이라 처음 열 때
+"Apple은 RunCat에 악성 코드가 없음을 확인할 수 없습니다" 경고가 뜹니다. 아래 중 하나를 한 번 하세요
+(macOS 15 Sequoia 부터는 우클릭 → 열기로 넘어갈 수 없습니다). 새 버전을 받을 때마다 다시 해야 합니다.
+
+- 터미널: `xattr -dr com.apple.quarantine /Applications/RunCat.app` (인터넷에서 받은 파일의 격리 표시 제거)
+- 또는 한 번 실행해 경고에서 **완료** → **시스템 설정 → 개인정보 보호 및 보안** 아래쪽의 **그래도 열기** →
+  다시 실행해 **그래도 열기** 후 암호 / Touch ID 확인
 
 **직접 빌드:**
 
@@ -257,10 +262,19 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 
 ### 쓰는 법
 
-- 아이콘을 **왼쪽 / 오른쪽 클릭**하면 메뉴가 열립니다. 마우스를 올리면 CPU · 메모리 · AI 사용량 요약이 보입니다.
-- 메뉴: CPU · 메모리 · 디스크(C:) · 배터리 · 네트워크, 상위 프로세스(누르면 작업 관리자), AI 사용량(누르면 사용량 페이지), Ollama.
-- **빠른 설정**: 러너 모양, 달리는 속도 기준, 상태 색, 알림(AI 사용량 경고 · 배터리 부족), Windows 시작 시 자동 실행, 언어.
-- **잠자기 방지**, **상태 요약 복사**, **작업 관리자 열기**.
+- 아이콘을 **왼쪽 클릭**하면 작업 표시줄 위에 **대시보드**가 뜹니다. 다른 곳을 누르거나 `Esc` 로 닫힙니다.
+  - CPU · GPU · 메모리 최근 1분 그래프, 디스크(C:) · 배터리 막대, 네트워크 그래프
+  - AI 사용량(한도별 막대 · 리셋까지 남은 시간 · 소진 예측, 이름을 누르면 사용량 페이지), Ollama
+  - 상위 CPU · 메모리 프로세스와 **종료** 버튼 (확인 후 종료; 그 사이 다른 프로그램이 같은 PID 를 받았으면 종료하지 않음)
+  - **설정** · **작업 관리자** 버튼
+- **오른쪽 클릭**하면 메뉴가 열립니다. 마우스를 올리면 CPU · 메모리 · AI 사용량 요약이 보입니다.
+  - 메뉴: 지표 · 상위 프로세스 · AI 사용량 · Ollama, **대시보드 열기**, **설정…**, 잠자기 방지, 빠른 설정, 상태 요약 복사, 작업 관리자 열기.
+- **설정 창**: Windows 시작 시 자동 실행, 단축키, 언어, 러너 모양 · 사용자 이미지 폴더, 달리는 속도 기준, 상태 색,
+  AI 사용량 경고(기준 선택) · 배터리 부족 알림. 메뉴의 **빠른 설정**에서도 같은 항목을 바꿀 수 있습니다.
+- **전역 단축키** `Ctrl+Alt+R` (설정에서 켜기): 어디서든 대시보드를 엽니다. 다른 프로그램이 쓰고 있으면 알려 줍니다.
+- **사용자 러너 이미지**: 러너 모양 → 사용자 이미지 폴더 열기… 로 `%APPDATA%\RunCat-Rust\runner` 에 PNG 2 ~ 30장을 넣고
+  **사용자 이미지**를 고릅니다 (macOS 와 같은 규칙, 폴더의 README.txt 참고).
+- **GPU 사용률**: 작업 관리자와 같은 성능 카운터(GPU Engine)로 재며, 가장 바쁜 엔진 값을 보여 줍니다 (제조사 무관).
 - 설정은 `%APPDATA%\RunCat-Rust\settings.json` 에 저장됩니다.
 - AI 로그인 정보: Claude `%USERPROFILE%\.claude\.credentials.json`, Codex `%USERPROFILE%\.codex\auth.json`,
   Cursor `%APPDATA%\Cursor\User\globalStorage\state.vscdb` (macOS 와 같이 읽기만 합니다).
@@ -268,9 +282,10 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 ### macOS 와 다른 점
 
 - 트레이에는 글자를 놓을 수 없어 **메뉴 막대 숫자 표시가 없고**, 대신 마우스를 올리면 툴팁으로 보여 줍니다.
-- **GPU · CPU 온도 · 팬은 아직 표시하지 않습니다** (Windows 에는 온도를 읽는 표준 방법이 없음).
+- **CPU 온도 · 팬은 표시하지 않습니다** (Windows 에는 관리자 권한 없이 온도를 읽는 표준 방법이 없음).
   그래서 CPU 고온 알림도 없고, 배터리 부족 알림만 있습니다.
-- 대시보드 카드 · 설정 창 · 전역 단축키 · 프로세스 종료 · 사용자 러너 이미지는 다음 단계에서 추가할 예정입니다.
+- 대시보드는 메뉴 안의 카드가 아니라 트레이 아이콘을 왼쪽 클릭하면 뜨는 작은 창이고, 단축키는 `⌥⌘R` 대신 `Ctrl+Alt+R` 입니다.
+- 관리자 권한으로 실행된 프로세스는 종료할 수 없습니다 (RunCat 은 일반 권한으로 실행).
 
 ## 릴리스 만들기
 
@@ -299,11 +314,13 @@ src/
     mac.rs         macOS 전달 (UserNotifications / osascript)
     windows.rs     Windows 전달 (토스트)
   win/             Windows 앱
-    app.rs         트레이 아이콘 · 메뉴 · 애니메이션 (tray-icon / muda)
+    app.rs         트레이 아이콘 · 메뉴 · 애니메이션 · 단축키 (tray-icon / muda)
+    ui.rs          대시보드 · 설정 창 (egui / eframe, 전용 스레드)
     collector.rs   지표 수집 (sysinfo · GetSystemPowerStatus)
+    gpu.rs         GPU 사용률 (PDH 성능 카운터)
     icons.rs       러너 프레임 → 트레이 아이콘
     prefs.rs       설정 파일 (settings.json)
-    sys.rs         Win32 도우미 (중복 실행 방지 · 레지스트리 · 잠자기 방지 · 클립보드)
+    sys.rs         Win32 도우미 (중복 실행 방지 · 레지스트리 · 잠자기 방지 · 클립보드 · 프로세스 종료 · 단축키)
   logos.rs         Claude / Codex / Cursor 표식 아이콘 렌더링 (tiny-skia)
   power.rs         잠자기 방지 (IOKit 전원 단언)
   i18n.rs          한국어 / 영어 문구 선택

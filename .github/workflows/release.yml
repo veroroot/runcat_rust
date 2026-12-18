@@ -114,8 +114,9 @@ jobs:
 
           서명하지 않은 빌드입니다.
           - Windows: "Windows의 PC 보호" 창에서 **추가 정보 → 실행**. Chrome 이 다운로드를 막으면 `chrome://downloads` 에서 **유지**.
-          - macOS: zip 을 풀어 `RunCat.app` 을 `/Applications` 로 옮긴 뒤 처음 한 번 **우클릭 → 열기**
-            (또는 `xattr -dr com.apple.quarantine /Applications/RunCat.app`).
+          - macOS: zip 을 풀어 `RunCat.app` 을 `/Applications` 로 옮긴 뒤, 공증 경고가 뜨면 한 번만
+            `xattr -dr com.apple.quarantine /Applications/RunCat.app` 을 실행하거나
+            **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기** (macOS 15부터 우클릭 → 열기는 통하지 않음).
           NOTES
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # 이미 있는 Release (화면에서 직접 작성): 노트는 건드리지 않고 파일만 올린다.

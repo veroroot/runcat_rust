@@ -196,3 +196,94 @@ pub fn copy_to_clipboard(text: &str) -> bool {
         ok
     }
 }
+
+// ── 프로세스 종료 ─────────────────────────────────────────────────────
+
+/// 프로세스를 끝낸다. 그 사이 PID 가 다른 프로그램으로 바뀌었으면 끝내지 않는다.
+pub fn terminate_process(pid: u32, expected_name: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
+    if pid <= 4 || pid == std::process::id() {
+        return Err(crate::i18n::t("이 프로세스는 종료할 수 없습니다.", "This process cannot be terminated.").into());
+    }
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return Err(crate::tr!(
+                "{expected_name} 을(를) 열 수 없습니다. 이미 끝났거나 관리자 권한이 필요한 프로세스입니다.",
+                "Cannot open {expected_name}. It has exited or needs administrator rights."
+            ));
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let current = if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) != 0 {
+            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            path.rsplit(['\\', '/']).next().unwrap_or_default().to_string()
+        } else {
+            String::new()
+        };
+        if !current.is_empty() && !current.eq_ignore_ascii_case(expected_name) {
+            CloseHandle(h);
+            return Err(crate::tr!(
+                "PID {pid} 가 이제 다른 프로세스({current})라서 종료하지 않았습니다.",
+                "PID {pid} now belongs to another process ({current}); not terminated."
+            ));
+        }
+        let ok = TerminateProcess(h, 1) != 0;
+        CloseHandle(h);
+        if ok {
+            Ok(())
+        } else {
+            Err(crate::tr!(
+                "{expected_name} 을(를) 종료하지 못했습니다 (권한 없음).",
+                "Could not terminate {expected_name} (access denied)."
+            ))
+        }
+    }
+}
+
+// ── 화면 · 입력 ───────────────────────────────────────────────────────
+
+/// 화면 배율 (100% = 1.0)
+pub fn dpi_scale() -> f64 {
+    (unsafe { GetDpiForSystem() } as f64 / 96.0).max(1.0)
+}
+
+/// 주 모니터에서 작업 표시줄을 뺀 영역 (물리 픽셀): (왼쪽, 위, 오른쪽, 아래)
+pub fn work_area() -> Option<(i32, i32, i32, i32)> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA};
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    let ok = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut r as *mut RECT).cast::<c_void>(), 0) } != 0;
+    (ok && r.right > r.left && r.bottom > r.top).then_some((r.left, r.top, r.right, r.bottom))
+}
+
+/// 전역 단축키 Ctrl+Alt+R (이 스레드의 메시지 큐로 WM_HOTKEY 가 온다)
+pub const HOTKEY_ID: i32 = 1;
+pub const HOTKEY_LABEL: &str = "Ctrl+Alt+R";
+
+pub fn register_hotkey() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
+    unsafe { RegisterHotKey(null_mut(), HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(b'R')) != 0 }
+}
+
+pub fn unregister_hotkey() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
+    unsafe {
+        UnregisterHotKey(null_mut(), HOTKEY_ID);
+    }
+}
+
+pub fn current_thread_id() -> u32 {
+    unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }
+}
+
+/// 메시지를 기다리는 스레드를 깨운다 (다른 스레드에서 보낸 요청을 바로 처리하도록).
+pub fn wake_thread(thread_id: u32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_APP};
+    unsafe {
+        PostThreadMessageW(thread_id, WM_APP, 0, 0);
+    }
+}

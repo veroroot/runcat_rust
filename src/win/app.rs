@@ -1,22 +1,25 @@
 //! 트레이 아이콘 · 메뉴 · 애니메이션 (메인 스레드).
 //!
 //! - 아이콘: 부하에 따라 빨리 달리는 러너. 작업 표시줄 테마(밝음/어두움)와 상태 색을 따른다.
-//! - 메뉴(왼쪽 · 오른쪽 클릭): 시스템 지표, 상위 프로세스, AI 사용량, Ollama, 빠른 설정.
+//! - 왼쪽 클릭(또는 단축키): 대시보드 창 (`ui.rs`). 오른쪽 클릭: 메뉴 (지표, 상위 프로세스, AI 사용량, 빠른 설정).
 //! - 메뉴는 열려 있는 동안 Windows 가 그리므로 내용은 닫혀 있을 때 1초마다 갱신해 둔다.
 //!   메뉴 줄 구성이 바뀔 때(AI 서비스 로그인 등)만 지표 부분을 다시 끼워 넣는다.
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tiny_skia::Pixmap;
 use tray_icon::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW, TranslateMessage, MSG, PM_REMOVE, QS_ALLINPUT, WM_QUIT,
+    DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW, TranslateMessage, MSG, PM_REMOVE, QS_ALLINPUT, WM_HOTKEY,
+    WM_QUIT,
 };
 
+use super::ui::{saved_runner, speed_source, Page, UiHandle, LANGUAGES};
 use super::{icons, prefs, sys};
 use crate::ai::{self, time};
 use crate::common::*;
@@ -25,18 +28,15 @@ use crate::i18n::t;
 use crate::notify;
 use crate::state::{AiStatus, Shared, State};
 
-/// 언어 선택지: (저장값, 표시 이름). None = 시스템 설정 따름
-const LANGUAGES: [(Option<&str>, &str); 3] = [(None, "자동 / Auto"), (Some("ko"), "한국어"), (Some("en"), "English")];
-/// Windows 에서 고를 수 있는 속도 기준 (GPU 는 아직 측정하지 않는다)
-const WIN_SPEED_SOURCES: [usize; 3] = [0, 1, 3];
 /// 메뉴 · 툴팁 갱신 주기
 const REFRESH: Duration = Duration::from_secs(1);
 /// 작업 표시줄 테마 확인 주기
 const THEME_CHECK: Duration = Duration::from_secs(10);
 const BAR_W: usize = 10;
 
-#[derive(Clone, PartialEq)]
-enum Action {
+/// 메뉴 · 대시보드 · 설정 창에서 오는 동작 (모두 메인 스레드에서 처리)
+#[derive(Clone, PartialEq, Debug)]
+pub enum Action {
     Runner(usize),
     Speed(usize),
     StatusColor,
@@ -45,7 +45,11 @@ enum Action {
     SysAlerts,
     Sleep(usize),
     Autostart,
+    Hotkey,
     Language(usize),
+    Dashboard,
+    Settings,
+    CustomFolder,
     Copy,
     TaskManager,
     OpenUrl(&'static str),
@@ -101,6 +105,7 @@ struct SettingsItems {
     sys_alerts: CheckMenuItem,
     sleep: Vec<CheckMenuItem>,
     autostart: CheckMenuItem,
+    hotkey: CheckMenuItem,
     language: Vec<CheckMenuItem>,
 }
 
@@ -126,6 +131,10 @@ pub struct App {
     /// 잠자기 방지: None = 끔, Some(None) = 계속, Some(Some(t)) = t 까지
     sleep_until: Option<Option<Instant>>,
     exit: Option<Exit>,
+
+    ui: UiHandle,
+    ui_actions: Receiver<Action>,
+    hotkey: bool,
 }
 
 /// 저장된 알림 설정을 공유 상태에 반영한다. 백그라운드 스레드가 첫 결과를 내기 전에 호출.
@@ -141,28 +150,19 @@ fn esc(s: &str) -> String {
     s.replace('&', "&&")
 }
 
-fn saved_runner() -> usize {
-    let kind = prefs::get_int(KEY_RUNNER).and_then(|k| usize::try_from(k).ok()).unwrap_or(RUNNER_CAT);
-    match kind {
-        RUNNER_DOG | RUNNER_RABBIT | RUNNER_TURTLE => kind,
-        _ => RUNNER_CAT,
-    }
-}
-
-fn runner_pngs(kind: usize) -> &'static [&'static [u8]] {
-    match kind {
+/// 러너 프레임. 사용자 이미지를 읽지 못하면 이유와 함께 고양이를 돌려준다.
+fn runner_frames(kind: usize) -> (Vec<Pixmap>, Option<String>) {
+    let pngs: &[&[u8]] = match kind {
         RUNNER_DOG => &DOG_PNGS,
         RUNNER_RABBIT => &RABBIT_PNGS,
         RUNNER_TURTLE => &TURTLE_PNGS,
+        RUNNER_CUSTOM => match load_custom_pngs(|b| Pixmap::decode_png(b).ok()) {
+            Ok(frames) => return (frames, None),
+            Err(e) => return (icons::decode(&CAT_PNGS), Some(e)),
+        },
         _ => &CAT_PNGS,
-    }
-}
-
-fn speed_source() -> usize {
-    prefs::get_int(KEY_SPEED_SOURCE)
-        .and_then(|i| usize::try_from(i).ok())
-        .filter(|i| WIN_SPEED_SOURCES.contains(i))
-        .unwrap_or(0)
+    };
+    (icons::decode(pngs), None)
 }
 
 impl App {
@@ -184,16 +184,14 @@ impl App {
         // 빠른 설정
         let runner: Vec<(usize, CheckMenuItem)> = RUNNER_MENU
             .iter()
-            .filter(|r| r.0 != RUNNER_CUSTOM)
             .map(|&(kind, ko, en)| (kind, check(&mut actions, pick(ko, en), Action::Runner(kind))))
             .collect();
-        let speed: Vec<(usize, CheckMenuItem)> = WIN_SPEED_SOURCES
+        let custom_folder =
+            plain(&mut actions, t("사용자 이미지 폴더 열기…", "Open Custom Images Folder…"), Action::CustomFolder);
+        let speed: Vec<(usize, CheckMenuItem)> = SPEED_SOURCES
             .iter()
-            .map(|&i| {
-                let (ko, en) = SPEED_SOURCES[i];
-                let (ko, en) = if i == 0 { ("CPU (기본)", "CPU (default)") } else { (ko, en) };
-                (i, check(&mut actions, pick(ko, en), Action::Speed(i)))
-            })
+            .enumerate()
+            .map(|(i, &(ko, en))| (i, check(&mut actions, pick(ko, en), Action::Speed(i))))
             .collect();
         let status_color =
             check(&mut actions, t("상태 색 표시 (경고 시 주황 · 빨강)", "Status color (orange / red on warnings)"), Action::StatusColor);
@@ -215,6 +213,8 @@ impl App {
             .map(|(i, &(ko, en, _))| check(&mut actions, pick(ko, en), Action::Sleep(i)))
             .collect();
         let autostart = check(&mut actions, t("Windows 시작 시 자동 실행", "Launch at Windows startup"), Action::Autostart);
+        let hotkey_title = crate::tr!("단축키 {} 로 대시보드 열기", "Open Dashboard with {}", sys::HOTKEY_LABEL);
+        let hotkey = check(&mut actions, &hotkey_title, Action::Hotkey);
         let language: Vec<CheckMenuItem> =
             LANGUAGES.iter().enumerate().map(|(i, l)| check(&mut actions, l.1, Action::Language(i))).collect();
 
@@ -222,6 +222,7 @@ impl App {
         for (_, item) in &runner {
             runner_menu.append(item).map_err(err)?;
         }
+        runner_menu.append_items(&[&PredefinedMenuItem::separator(), &custom_folder]).map_err(err)?;
         let speed_menu = Submenu::new(t("달리는 속도 기준", "Speed Follows"), true);
         for (_, item) in &speed {
             speed_menu.append(item).map_err(err)?;
@@ -250,14 +251,20 @@ impl App {
                 &alerts_menu,
                 &PredefinedMenuItem::separator(),
                 &autostart,
+                &hotkey,
                 &language_menu,
             ])
             .map_err(err)?;
 
+        let dashboard = plain(&mut actions, t("대시보드 열기", "Open Dashboard"), Action::Dashboard);
+        let settings = plain(&mut actions, t("설정…", "Settings…"), Action::Settings);
         let copy = plain(&mut actions, t("상태 요약 복사", "Copy Status Summary"), Action::Copy);
         let taskmgr = plain(&mut actions, t("작업 관리자 열기", "Open Task Manager"), Action::TaskManager);
         let quit = plain(&mut actions, t("RunCat 종료", "Quit RunCat"), Action::Quit);
         menu.append_items(&[
+            &dashboard,
+            &settings,
+            &PredefinedMenuItem::separator(),
             &sleep_menu,
             &settings_menu,
             &PredefinedMenuItem::separator(),
@@ -268,7 +275,8 @@ impl App {
         ])
         .map_err(err)?;
 
-        let frames = icons::decode(runner_pngs(saved_runner()));
+        // 사용자 이미지를 못 읽으면 고양이로 시작한다 (알림은 고를 때만).
+        let (frames, _) = runner_frames(saved_runner());
         let size = sys::tray_icon_px();
         let light = sys::taskbar_is_light();
         let first = frames
@@ -278,11 +286,15 @@ impl App {
         let icon = Icon::from_rgba(first.rgba, size, size).map_err(|e| e.to_string())?;
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(menu.clone()))
+            // 왼쪽 클릭은 대시보드, 오른쪽 클릭은 메뉴
+            .with_menu_on_left_click(false)
             .with_tooltip("RunCat")
             .with_icon(icon)
             .build()
             .map_err(|e| e.to_string())?;
 
+        let (tx, ui_actions) = mpsc::channel();
+        let ui = UiHandle::start(shared.clone(), tx, sys::current_thread_id());
         let mut app = Self {
             shared,
             tray,
@@ -300,6 +312,7 @@ impl App {
                 sys_alerts,
                 sleep,
                 autostart,
+                hotkey,
                 language,
             },
             frames,
@@ -310,7 +323,13 @@ impl App {
             theme_checked: Instant::now(),
             sleep_until: None,
             exit: None,
+            ui,
+            ui_actions,
+            hotkey: false,
         };
+        if prefs::get_bool(KEY_HOTKEY, false) {
+            app.hotkey = sys::register_hotkey();
+        }
         app.sync_settings();
         app.refresh();
         Ok(app)
@@ -328,6 +347,10 @@ impl App {
                     if msg.message == WM_QUIT {
                         return Exit::Quit;
                     }
+                    if msg.message == WM_HOTKEY && msg.wParam == sys::HOTKEY_ID as usize {
+                        self.ui.open(Page::Dashboard, None);
+                        continue;
+                    }
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
@@ -337,8 +360,20 @@ impl App {
                     self.handle(action);
                 }
             }
-            // 트레이 클릭 이벤트는 쓰지 않지만 쌓이지 않게 비운다.
-            while TrayIconEvent::receiver().try_recv().is_ok() {}
+            while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    position,
+                    ..
+                } = event
+                {
+                    self.ui.open(Page::Dashboard, Some((position.x, position.y)));
+                }
+            }
+            while let Ok(action) = self.ui_actions.try_recv() {
+                self.handle(action);
+            }
             if let Some(exit) = self.exit.take() {
                 return exit;
             }
@@ -364,9 +399,12 @@ impl App {
     fn animate(&mut self) -> f64 {
         let (load, plugged, tint) = {
             let s = self.shared.lock();
+            let gpu = s.gpu.device as f64;
             let load = match speed_source() {
+                1 => s.cpu,
+                2 => gpu,
                 3 => ai_peak_all(&s).unwrap_or(0.0),
-                _ => s.cpu,
+                _ => s.cpu.max(gpu),
             };
             let tint = if prefs::get_bool(KEY_STATUS_COLOR, true) { status_tint(&s) } else { None };
             (load, s.bat.as_ref().map_or(true, |b| b.plugged), tint)
@@ -391,7 +429,15 @@ impl App {
     }
 
     fn set_runner(&mut self, kind: usize) {
-        self.frames = icons::decode(runner_pngs(kind));
+        let (frames, error) = runner_frames(kind);
+        if let Some(e) = error {
+            sys::message_box(&e, "RunCat");
+            // 사용자 이미지를 읽지 못하면 고양이로 되돌린다.
+            prefs::set_int(KEY_RUNNER, RUNNER_CAT as i64);
+        } else {
+            prefs::set_int(KEY_RUNNER, kind as i64);
+        }
+        self.frames = frames;
         self.icon_key = None;
         self.frame = 0;
     }
@@ -460,10 +506,7 @@ impl App {
 
     fn handle(&mut self, action: Action) {
         match action {
-            Action::Runner(kind) => {
-                prefs::set_int(KEY_RUNNER, kind as i64);
-                self.set_runner(kind);
-            }
+            Action::Runner(kind) => self.set_runner(kind),
             Action::Speed(i) => prefs::set_int(KEY_SPEED_SOURCE, i as i64),
             Action::StatusColor => {
                 prefs::set_bool(KEY_STATUS_COLOR, !prefs::get_bool(KEY_STATUS_COLOR, true));
@@ -492,7 +535,35 @@ impl App {
                     );
                 }
             }
+            Action::Hotkey => {
+                let on = !prefs::get_bool(KEY_HOTKEY, false);
+                prefs::set_bool(KEY_HOTKEY, on);
+                if on {
+                    self.hotkey = sys::register_hotkey();
+                    if !self.hotkey {
+                        prefs::set_bool(KEY_HOTKEY, false);
+                        sys::message_box(
+                            &crate::tr!(
+                                "{} 를 다른 프로그램이 쓰고 있어 등록하지 못했습니다.",
+                                "{} is used by another program and could not be registered.",
+                                sys::HOTKEY_LABEL
+                            ),
+                            "RunCat",
+                        );
+                    }
+                } else if self.hotkey {
+                    sys::unregister_hotkey();
+                    self.hotkey = false;
+                }
+            }
             Action::Language(i) => self.select_language(i),
+            Action::Dashboard => self.ui.open(Page::Dashboard, None),
+            Action::Settings => self.ui.open(Page::Settings, None),
+            Action::CustomFolder => {
+                if let Some(dir) = prepare_custom_folder() {
+                    sys::open(&dir.display().to_string());
+                }
+            }
             Action::Copy => {
                 let text = summary_text(&self.shared.lock());
                 sys::copy_to_clipboard(&text);
@@ -565,10 +636,20 @@ impl App {
             item.set_checked(i == sleep_idx);
         }
         st.autostart.set_checked(sys::autostart_enabled());
+        st.hotkey.set_checked(prefs::get_bool(KEY_HOTKEY, false));
         let saved = prefs::get_string(crate::i18n::KEY_LANGUAGE);
         let lang = LANGUAGES.iter().position(|l| l.0 == saved.as_deref()).unwrap_or(0);
         for (i, item) in st.language.iter().enumerate() {
             item.set_checked(i == lang);
+        }
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        // 다시 시작할 때 새 프로세스가 단축키를 등록할 수 있도록 먼저 놓는다.
+        if self.hotkey {
+            sys::unregister_hotkey();
         }
     }
 }

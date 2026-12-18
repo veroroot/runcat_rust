@@ -181,3 +181,74 @@ pub fn ago(unix: i64) -> String {
         s => crate::tr!("{}일 전", "{}d ago", s / 86_400),
     }
 }
+
+// ── 사용자 러너 이미지 (%APPDATA% / Application Support 의 runner 폴더) ──
+
+/// 사용자 이미지 개수 · 파일 크기 제한
+pub const CUSTOM_MIN_FRAMES: usize = 2;
+pub const CUSTOM_MAX_FRAMES: usize = 30;
+pub const CUSTOM_MAX_BYTES: u64 = 512 * 1024;
+
+pub const CUSTOM_README: &str = "\
+RunCat 사용자 러너 이미지 / RunCat custom runner images
+
+[한국어]
+이 폴더에 애니메이션 프레임 PNG 를 넣고, 메뉴 → 빠른 설정 → 러너 모양 → 사용자 이미지 를 고르세요.
+- 파일 이름 순서대로 재생됩니다 (예: frame_0.png, frame_1.png, ...). 2 ~ 30장.
+- 투명 배경 PNG. 색은 무시되고 모양(불투명한 부분)만 쓰여 메뉴 막대 · 작업 표시줄 색(흰색/검정)으로 칠해집니다.
+- 높이는 16pt 로 맞춰집니다. 32px 높이(Retina 2배)로 만들면 가장 선명합니다. (Windows 는 아이콘 칸에 맞춰 줄임)
+- 모든 프레임의 크기를 같게 하세요. 파일 하나는 512KB 이하.
+- 이미지를 바꾼 뒤에는 메뉴에서 '사용자 이미지' 를 다시 고르면 새로 읽습니다.
+
+[English]
+Put animation frame PNGs in this folder, then choose Menu → Quick Settings → Runner → Custom Images.
+- Frames play in file-name order (e.g. frame_0.png, frame_1.png, ...). 2 to 30 frames.
+- Transparent PNGs. Colors are ignored; only the shape (opaque pixels) is used, painted in the menu bar / taskbar color.
+- Height is scaled to 16pt. 32px tall images (2x Retina) look sharpest. (Windows fits them into the icon square)
+- Keep all frames the same size, each file 512KB or smaller.
+- After changing the images, choose 'Custom Images' again to reload them.
+";
+
+pub fn custom_dir() -> Option<std::path::PathBuf> {
+    crate::notify::support_path("runner")
+}
+
+/// 폴더를 만들고 안내문을 넣어 둔다. 여는 것은 OS 별 코드가 한다.
+pub fn prepare_custom_folder() -> Option<std::path::PathBuf> {
+    let dir = custom_dir()?;
+    let _ = std::fs::create_dir_all(&dir);
+    let readme = dir.join(crate::i18n::t("사용법.txt", "README.txt"));
+    if !readme.exists() {
+        let _ = std::fs::write(&readme, CUSTOM_README);
+    }
+    Some(dir)
+}
+
+/// 사용자 폴더의 PNG 프레임을 이름 순으로 읽는다. 실패하면 사용자에게 보여 줄 이유.
+pub fn load_custom_pngs<T>(decode: impl Fn(&[u8]) -> Option<T>) -> Result<Vec<T>, String> {
+    let dir = custom_dir().ok_or(crate::i18n::t("홈 폴더를 찾을 수 없습니다.", "Home folder not found."))?;
+    let hint = crate::tr!("폴더: {}\n(메뉴 → 빠른 설정 → 러너 모양 → 사용자 이미지 폴더 열기… 의 사용법.txt 참고)", "Folder: {}\n(see README.txt via Menu → Quick Settings → Runner → Open Custom Images Folder…)", dir.display());
+    let entries = std::fs::read_dir(&dir).map_err(|_| crate::tr!("폴더가 없습니다.\n{hint}", "The folder does not exist.\n{hint}"))?;
+    let mut paths: Vec<_> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) && p.is_file())
+        .collect();
+    paths.sort();
+    if paths.len() < CUSTOM_MIN_FRAMES || paths.len() > CUSTOM_MAX_FRAMES {
+        let n = paths.len();
+        return Err(crate::tr!("PNG 파일이 {n}장 있습니다. {CUSTOM_MIN_FRAMES} ~ {CUSTOM_MAX_FRAMES}장이 필요합니다.\n{hint}", "Found {n} PNG files; {CUSTOM_MIN_FRAMES} to {CUSTOM_MAX_FRAMES} are required.\n{hint}"));
+    }
+    let mut frames = Vec::with_capacity(paths.len());
+    for p in &paths {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX);
+        if size > CUSTOM_MAX_BYTES {
+            return Err(crate::tr!("{name} 이(가) 너무 큽니다 (512KB 이하).\n{hint}", "{name} is too large (max 512KB).\n{hint}"));
+        }
+        let bytes = std::fs::read(p).map_err(|_| crate::tr!("{name} 을(를) 읽을 수 없습니다.\n{hint}", "Cannot read {name}.\n{hint}"))?;
+        let img = decode(&bytes)
+            .ok_or_else(|| crate::tr!("{name} 은(는) 올바른 PNG 가 아닙니다.\n{hint}", "{name} is not a valid PNG.\n{hint}"))?;
+        frames.push(img);
+    }
+    Ok(frames)
+}
