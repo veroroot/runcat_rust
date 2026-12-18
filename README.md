@@ -118,8 +118,10 @@ open /Applications/RunCat.app                # 실행
 - **설정** 하위 메뉴: 알림 / 메뉴 막대 표시 / 러너 모양 / 로그인 시 자동 실행
 - 고양이 아이콘과 메뉴 막대 지표는 ⌘ 를 누른 채 드래그해 위치를 바꿀 수 있고, 재시작해도 그 위치가 유지됩니다.
 
-**러너 모양**: 설정 → 러너 모양에서 **고양이**(기본) · **강아지** · **사용자 이미지** 중에서 고릅니다.
-강아지는 이 프로젝트용으로 직접 디자인한 달리는 실루엣입니다 (`scripts/gen_dog_frames.py` 로 생성, `assets/frames_dog/`).
+**러너 모양**: 설정 → 러너 모양에서 **고양이**(기본) · **강아지** · **토끼** · **거북이** · **사용자 이미지** 중에서 고릅니다.
+강아지 · 토끼 · 거북이는 이 프로젝트용으로 직접 디자인한 실루엣입니다
+(`scripts/gen_{dog,rabbit,turtle}_frames.py` 로 생성 → `assets/frames_{dog,rabbit,turtle}/`).
+다리 각도 등을 바꾸려면 스크립트의 숫자를 고친 뒤 다시 실행하면 됩니다 (Pillow 필요).
 
 사용자 이미지 — 직접 만든 PNG 애니메이션을 쓸 수 있습니다:
 
@@ -219,7 +221,8 @@ src/
   metrics/
     gpu.rs smc.rs thermal.rs battery.rs disk.rs network.rs process.rs ollama.rs
 assets/            고양이 프레임 PNG, AppIcon.icns (원본에서 복사)
-  frames_dog/      강아지 프레임 PNG (직접 디자인, scripts/gen_dog_frames.py)
+  frames_dog/ frames_rabbit/ frames_turtle/
+                   강아지 · 토끼 · 거북이 프레임 PNG (직접 디자인, scripts/gen_*_frames.py)
 scripts/bundle.sh  .app 번들 생성
 ```
 

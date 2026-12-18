@@ -108,11 +108,38 @@ const DOG_PNGS: [&[u8]; 5] = [
     include_bytes!("../assets/frames_dog/frame_4.png"),
 ];
 
-/// 러너 종류 (메뉴 항목 tag 와 저장값)
+/// 직접 디자인한 토끼 (scripts/gen_rabbit_frames.py)
+const RABBIT_PNGS: [&[u8]; 5] = [
+    include_bytes!("../assets/frames_rabbit/frame_0.png"),
+    include_bytes!("../assets/frames_rabbit/frame_1.png"),
+    include_bytes!("../assets/frames_rabbit/frame_2.png"),
+    include_bytes!("../assets/frames_rabbit/frame_3.png"),
+    include_bytes!("../assets/frames_rabbit/frame_4.png"),
+];
+
+/// 직접 디자인한 거북이 (scripts/gen_turtle_frames.py)
+const TURTLE_PNGS: [&[u8]; 5] = [
+    include_bytes!("../assets/frames_turtle/frame_0.png"),
+    include_bytes!("../assets/frames_turtle/frame_1.png"),
+    include_bytes!("../assets/frames_turtle/frame_2.png"),
+    include_bytes!("../assets/frames_turtle/frame_3.png"),
+    include_bytes!("../assets/frames_turtle/frame_4.png"),
+];
+
+/// 러너 종류 = 저장값 = 메뉴 항목 tag. 저장값이 바뀌지 않도록 새 러너는 뒤에 번호를 붙인다.
 const RUNNER_CAT: usize = 0;
 const RUNNER_DOG: usize = 1;
 const RUNNER_CUSTOM: usize = 2;
-const RUNNER_TITLES: [&str; 3] = ["고양이 (기본)", "강아지", "사용자 이미지"];
+const RUNNER_RABBIT: usize = 3;
+const RUNNER_TURTLE: usize = 4;
+/// 메뉴에 보이는 순서: (종류, 제목)
+const RUNNER_MENU: [(usize, &str); 5] = [
+    (RUNNER_CAT, "고양이 (기본)"),
+    (RUNNER_DOG, "강아지"),
+    (RUNNER_RABBIT, "토끼"),
+    (RUNNER_TURTLE, "거북이"),
+    (RUNNER_CUSTOM, "사용자 이미지"),
+];
 
 /// AI 서비스의 가장 높은 한도 사용률 (리셋 시각이 지난 한도는 제외). 값이 없으면 None.
 fn ai_peak(status: &AiStatus) -> Option<f64> {
@@ -434,7 +461,8 @@ pub struct Ivars {
     preset_items: Vec<Id>,
     sys_alerts_item: Id,
     /// 러너 모양: [기본 고양이, 사용자 이미지]
-    runner_items: [Id; 3],
+    /// 러너 메뉴 항목 (RUNNER_MENU 순서)
+    runner_items: Vec<Id>,
     /// "메뉴 막대 표시" 하위 메뉴 항목들 (BAR_METRICS 순서)
     bar_items: Vec<Id>,
     /// 항목별 켜짐 여부 (BAR_METRICS 순서)
@@ -558,7 +586,7 @@ impl Controller {
             ai_alerts_item: appkit::new_info_item(),
             preset_items: notify::ALERT_PRESETS.iter().map(|_| appkit::new_info_item()).collect(),
             sys_alerts_item: appkit::new_info_item(),
-            runner_items: [appkit::new_info_item(), appkit::new_info_item(), appkit::new_info_item()],
+            runner_items: RUNNER_MENU.iter().map(|_| appkit::new_info_item()).collect(),
             bar_items: BAR_METRICS.iter().map(|_| appkit::new_info_item()).collect(),
             bar_on: RefCell::new(vec![false; BAR_METRICS.len()]),
             metrics_status: RefCell::new(None),
@@ -640,8 +668,8 @@ impl Controller {
 
         // 러너 모양 하위 메뉴
         let (runner_parent, runner_menu) = sub("러너 모양", "hare");
-        for (i, (item, title)) in iv.runner_items.iter().zip(RUNNER_TITLES).enumerate() {
-            action(item, title, sel!(selectRunner:), i as isize);
+        for (item, (kind, title)) in iv.runner_items.iter().zip(RUNNER_MENU) {
+            action(item, title, sel!(selectRunner:), kind as isize);
         }
         let open_folder = appkit::new_info_item();
         action(&open_folder, "사용자 이미지 폴더 열기…", sel!(openRunnerFolder:), 0);
@@ -800,9 +828,10 @@ impl Controller {
     /// `interactive`: 메뉴에서 고른 경우 — 실패 이유를 대화상자로 알려 주고 선택을 저장한다.
     fn select_runner(&self, kind: usize, interactive: bool) {
         let iv = self.ivars();
-        let kind = if kind < RUNNER_TITLES.len() { kind } else { RUNNER_CAT };
         let (shown, frames) = match kind {
             RUNNER_DOG => (RUNNER_DOG, builtin_frames(&DOG_PNGS)),
+            RUNNER_RABBIT => (RUNNER_RABBIT, builtin_frames(&RABBIT_PNGS)),
+            RUNNER_TURTLE => (RUNNER_TURTLE, builtin_frames(&TURTLE_PNGS)),
             RUNNER_CUSTOM => match crate::runner::load_custom_frames(ICON_HEIGHT) {
                 Ok(f) => (RUNNER_CUSTOM, f),
                 Err(msg) => {
@@ -822,8 +851,8 @@ impl Controller {
         if interactive {
             appkit::defaults_set_int(KEY_RUNNER, shown as isize);
         }
-        for (i, item) in iv.runner_items.iter().enumerate() {
-            appkit::set_checked(item, i == shown);
+        for (item, (kind, _)) in iv.runner_items.iter().zip(RUNNER_MENU) {
+            appkit::set_checked(item, kind == shown);
         }
         self.schedule_animation(0.1);
     }
