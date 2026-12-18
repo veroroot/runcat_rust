@@ -38,10 +38,22 @@ jobs:
       - name: Test
         run: cargo test --release
 
+      # 설치 파일 스크립트도 매번 검증한다 (Release 는 태그를 push 할 때만 만든다).
+      - name: Build installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "/DSourceExe=..\target\release\runcat.exe" installer\runcat.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload Windows build
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: runcat-windows-x64
-          path: target/release/runcat.exe
+          path: |
+            target/release/runcat.exe
+            dist/RunCat-Setup-*.exe
           retention-days: 14
