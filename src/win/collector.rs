@@ -2,7 +2,7 @@
 //!
 //! 트레이 메뉴는 열려 있는지 알 수 없으므로 항상 같은 주기로 잰다.
 //! (전원 연결 1초, 배터리 2초. 프로세스 · Ollama 는 3회마다, 디스크는 30회마다)
-//! GPU · CPU 온도 · 팬은 아직 지원하지 않는다.
+//! GPU 는 성능 카운터(`gpu.rs`)로 잰다. CPU 온도 · 팬은 Windows 표준 방법이 없어 지원하지 않는다.
 
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -16,7 +16,8 @@ use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATU
 use crate::metrics::ollama;
 use crate::metrics::process::{self, OllamaTracker};
 use crate::notify::{self, SystemAlerts};
-use crate::state::{BatteryView, DiskStats, NetStats, OllamaDetails, Shared};
+use super::gpu::GpuReader;
+use crate::state::{BatteryView, DiskStats, GpuStats, NetStats, OllamaDetails, Shared};
 
 const TOP_N: usize = 3;
 const DETAILS_CACHE_MAX: usize = 8;
@@ -35,6 +36,7 @@ struct Collector {
     disks: Disks,
     nets: Networks,
     net_at: Instant,
+    gpu: Option<GpuReader>,
     ollama_tracker: OllamaTracker,
     details_cache: HashMap<String, Option<OllamaDetails>>,
     sys_alerts: SystemAlerts,
@@ -50,6 +52,7 @@ impl Collector {
             disks: Disks::new_with_refreshed_list(),
             nets: Networks::new_with_refreshed_list(),
             net_at: Instant::now(),
+            gpu: GpuReader::new(),
             ollama_tracker: OllamaTracker::default(),
             details_cache: HashMap::new(),
             sys_alerts: SystemAlerts::default(),
@@ -68,6 +71,7 @@ impl Collector {
             0.0
         };
         let net = self.network();
+        let gpu = self.gpu.as_mut().map_or(0.0, GpuReader::read);
         let bat = (self.counter % 5 == 0).then(battery).flatten();
         let disk = (self.counter % 30 == 0).then(|| self.disk()).flatten();
 
@@ -97,6 +101,7 @@ impl Collector {
             s.cpu = cpu;
             s.mem = mem;
             s.net = net;
+            s.gpu = GpuStats { device: gpu.round() as i64, ..GpuStats::default() };
             if let Some(d) = disk {
                 s.disk = d;
             }
@@ -111,7 +116,7 @@ impl Collector {
                 s.ollama_details = ol_details;
                 s.ollama_proc = ol_proc;
             }
-            s.history.push(cpu, 0.0, mem);
+            s.history.push(cpu, gpu, mem);
             s.needs_update = true;
             s.bat.as_ref().map(|b| (b.pct, b.plugged))
         };

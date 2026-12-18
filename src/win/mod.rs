@@ -4,6 +4,7 @@
 
 mod app;
 mod collector;
+mod gpu;
 mod icons;
 pub mod prefs;
 pub mod sys;
