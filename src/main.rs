@@ -7,7 +7,7 @@
 //! - `ai/*`      : Claude / Codex / Cursor 사용량 조회 스레드
 
 #[cfg(not(target_os = "macos"))]
-compile_error!("runcat 은 macOS 전용입니다.");
+compile_error!("runcat is macOS only / runcat 은 macOS 전용입니다.");
 
 mod ai;
 mod appkit;
@@ -18,6 +18,7 @@ mod ffi;
 mod format;
 mod graph;
 mod hotkey;
+mod i18n;
 mod logos;
 mod metrics;
 mod notify;
@@ -59,13 +60,18 @@ fn acquire_instance_lock() -> InstanceLock {
 
 fn main() {
     let mtm = MainThreadMarker::new().expect("must run on the main thread");
+    i18n::init();
 
     let _instance_lock = match acquire_instance_lock() {
         InstanceLock::AlreadyRunning => {
             eprintln!("runcat: already running");
             let app = appkit::shared_app();
             appkit::set_accessory_policy(&app);
-            appkit::show_alert(&app, "RunCat 이 이미 실행 중입니다.", "메뉴 막대의 고양이 아이콘을 확인하세요.");
+            appkit::show_alert(
+                &app,
+                crate::i18n::t("RunCat 이 이미 실행 중입니다.", "RunCat is already running."),
+                crate::i18n::t("메뉴 막대의 고양이 아이콘을 확인하세요.", "Look for the cat icon in the menu bar."),
+            );
             return;
         }
         lock => lock,

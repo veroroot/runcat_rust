@@ -762,8 +762,12 @@ pub fn set_view_frame(view: &AnyObject, frame: Rect) {
     let _: () = unsafe { msg_send![view, setFrame: frame] };
 }
 
-pub fn set_view_hidden(view: &AnyObject, hidden: bool) {
-    let _: () = unsafe { msg_send![view, setHidden: hidden] };
+/// NSAutoresizingMaskOptions: 부모 크기가 바뀔 때 어떻게 따라갈지
+pub const RESIZE_MIN_X: usize = 1; // 오른쪽에 붙어 있기 (왼쪽 여백이 늘어남)
+pub const RESIZE_WIDTH: usize = 2; // 폭이 같이 늘어남
+
+pub fn set_autoresizing(view: &AnyObject, mask: usize) {
+    let _: () = unsafe { msg_send![view, setAutoresizingMask: mask] };
 }
 
 /// 둥근 모서리 배경 (레이어). 색은 sRGB + 투명도.
@@ -901,5 +905,51 @@ pub fn new_button(title: &str, target: &AnyObject, action: Sel, frame: Rect) -> 
         let b: Id = msg_send![class!(NSButton), buttonWithTitle: &*ns_string(title), target: target, action: action];
         let _: () = msg_send![&*b, setFrame: frame];
         b
+    }
+}
+
+pub fn defaults_string(key: &str) -> Option<String> {
+    unsafe {
+        let d = user_defaults();
+        let s: Option<Retained<NSString>> = msg_send![&*d, stringForKey: &*ns_string(key)];
+        s.map(|s| s.to_string())
+    }
+}
+
+pub fn defaults_set_string(key: &str, value: Option<&str>) {
+    unsafe {
+        let d = user_defaults();
+        match value {
+            Some(v) => {
+                let _: () = msg_send![&*d, setObject: &*ns_string(v), forKey: &*ns_string(key)];
+            }
+            None => {
+                let _: () = msg_send![&*d, removeObjectForKey: &*ns_string(key)];
+            }
+        }
+    }
+}
+
+/// 1초 뒤 다시 실행하도록 예약하고 지금 앱을 끝낸다 (중복 실행 잠금이 풀린 다음에 뜨도록).
+pub fn relaunch_app() {
+    let target = unsafe {
+        let bundle: Option<Id> = msg_send![class!(NSBundle), mainBundle];
+        let path: Option<Retained<NSString>> = bundle.and_then(|b| msg_send![&*b, bundlePath]);
+        path.map(|p| p.to_string())
+    };
+    let spawned = match target {
+        Some(app) if app.ends_with(".app") => std::process::Command::new("/bin/sh")
+            .args(["-c", "sleep 1; /usr/bin/open -n \"$0\"", app.as_str()])
+            .spawn(),
+        _ => match std::env::current_exe() {
+            Ok(exe) => std::process::Command::new("/bin/sh")
+                .args(["-c", "sleep 1; exec \"$0\""])
+                .arg(exe)
+                .spawn(),
+            Err(e) => Err(e),
+        },
+    };
+    if spawned.is_ok() {
+        terminate(&shared_app());
     }
 }

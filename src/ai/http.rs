@@ -26,16 +26,16 @@ pub fn get_json(url: &str, headers: &[(&str, &str)]) -> Result<Value, FetchError
     }
     match req.call() {
         Ok(resp) => {
-            let body = resp.into_string().map_err(|_| FetchError::Transient("응답 읽기 실패".into()))?;
-            serde_json::from_str(&body).map_err(|_| FetchError::Transient("응답 형식 오류".into()))
+            let body = resp.into_string().map_err(|_| FetchError::Transient(crate::i18n::t("응답 읽기 실패", "Failed to read response").into()))?;
+            serde_json::from_str(&body).map_err(|_| FetchError::Transient(crate::i18n::t("응답 형식 오류", "Unexpected response format").into()))
         }
-        Err(ureq::Error::Status(code @ (401 | 403), _)) => Err(FetchError::Auth(format!("인증 실패 (HTTP {code})"))),
+        Err(ureq::Error::Status(code @ (401 | 403), _)) => Err(FetchError::Auth((if crate::i18n::ko() { format!("인증 실패 (HTTP {code})") } else { format!("Auth failed (HTTP {code})") }))),
         Err(ureq::Error::Status(429, resp)) => {
             let secs = resp.header("retry-after").and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(300);
             Err(FetchError::RateLimited(secs))
         }
         Err(ureq::Error::Status(code, _)) => Err(FetchError::Transient(format!("HTTP {code}"))),
-        Err(ureq::Error::Transport(_)) => Err(FetchError::Transient("네트워크 오류".into())),
+        Err(ureq::Error::Transport(_)) => Err(FetchError::Transient(crate::i18n::t("네트워크 오류", "Network error").into())),
     }
 }
 

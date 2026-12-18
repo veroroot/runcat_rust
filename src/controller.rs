@@ -66,11 +66,11 @@ impl BarMetric {
 
     fn title(self) -> String {
         match self {
-            BarMetric::Cpu => "CPU 사용률".into(),
-            BarMetric::Gpu => "GPU 사용률".into(),
-            BarMetric::Mem => "메모리 사용률".into(),
-            BarMetric::Net => "네트워크 속도 (↓ 받기 ↑ 보내기)".into(),
-            BarMetric::Ai(i) => format!("{} 사용량 (가장 높은 한도)", ai::PROVIDERS[i]),
+            BarMetric::Cpu => crate::i18n::t("CPU 사용률", "CPU usage").into(),
+            BarMetric::Gpu => crate::i18n::t("GPU 사용률", "GPU usage").into(),
+            BarMetric::Mem => crate::i18n::t("메모리 사용률", "Memory usage").into(),
+            BarMetric::Net => crate::i18n::t("네트워크 속도 (↓ 받기 ↑ 보내기)", "Network speed (↓ down ↑ up)").into(),
+            BarMetric::Ai(i) => (if crate::i18n::ko() { format!("{} 사용량 (가장 높은 한도)", ai::PROVIDERS[i]) } else { format!("{} usage (highest limit)", ai::PROVIDERS[i]) }),
         }
     }
 
@@ -133,12 +133,12 @@ const RUNNER_CUSTOM: usize = 2;
 const RUNNER_RABBIT: usize = 3;
 const RUNNER_TURTLE: usize = 4;
 /// 메뉴에 보이는 순서: (종류, 제목)
-const RUNNER_MENU: [(usize, &str); 5] = [
-    (RUNNER_CAT, "고양이 (기본)"),
-    (RUNNER_DOG, "강아지"),
-    (RUNNER_RABBIT, "토끼"),
-    (RUNNER_TURTLE, "거북이"),
-    (RUNNER_CUSTOM, "사용자 이미지"),
+const RUNNER_MENU: [(usize, &str, &str); 5] = [
+    (RUNNER_CAT, "고양이 (기본)", "Cat (default)"),
+    (RUNNER_DOG, "강아지", "Dog"),
+    (RUNNER_RABBIT, "토끼", "Rabbit"),
+    (RUNNER_TURTLE, "거북이", "Turtle"),
+    (RUNNER_CUSTOM, "사용자 이미지", "Custom Images"),
 ];
 
 /// 활성 상태 보기 앱 열기 (macOS 11+ 는 /System/Applications)
@@ -173,19 +173,20 @@ fn status_tint(s: &State) -> Option<(f64, f64, f64)> {
 
 /// 클립보드용 상태 요약
 fn summary_text(s: &State) -> String {
-    let mut out = vec![format!("RunCat 상태 · {}", ai::time::local_clock(ai::time::now_unix()))];
-    out.push(format!("CPU {:.0}% · GPU {:.0}% · 메모리 {:.0}%", s.cpu, s.gpu.device, s.mem));
+    let mut out = vec![(if crate::i18n::ko() { format!("RunCat 상태 · {}", ai::time::local_clock(ai::time::now_unix())) } else { format!("RunCat status · {}", ai::time::local_clock(ai::time::now_unix())) })];
+    out.push((if crate::i18n::ko() { format!("CPU {:.0}% · GPU {:.0}% · 메모리 {:.0}%", s.cpu, s.gpu.device, s.mem) } else { format!("CPU {:.0}% · GPU {:.0}% · Memory {:.0}%", s.cpu, s.gpu.device, s.mem) }));
     if s.thermal.cpu_temp > 0.0 {
-        out.push(format!("CPU 온도 {:.0}°C", s.thermal.cpu_temp));
+        out.push((if crate::i18n::ko() { format!("CPU 온도 {:.0}°C", s.thermal.cpu_temp) } else { format!("CPU temperature {:.0}°C", s.thermal.cpu_temp) }));
     }
     if s.disk.total_gb > 0.0 {
-        out.push(format!("디스크 {:.1} / {:.1} GB ({:.0}%)", s.disk.used_gb, s.disk.total_gb, s.disk.pct));
+        out.push((if crate::i18n::ko() { format!("디스크 {:.1} / {:.1} GB ({:.0}%)", s.disk.used_gb, s.disk.total_gb, s.disk.pct) } else { format!("Disk {:.1} / {:.1} GB ({:.0}%)", s.disk.used_gb, s.disk.total_gb, s.disk.pct) }));
     }
     if let Some(b) = &s.bat {
-        out.push(format!("배터리 {:.0}%{}", b.pct, if b.plugged { " (전원 연결)" } else { "" }));
+        let plugged = if b.plugged { crate::i18n::t(" (전원 연결)", " (plugged in)") } else { "" };
+        out.push((if crate::i18n::ko() { format!("배터리 {:.0}%{}", b.pct, plugged) } else { format!("Battery {:.0}%{}", b.pct, plugged) }));
     }
     if !s.net.iface.is_empty() {
-        out.push(format!("네트워크 {} ↓{} ↑{}", s.net.iface, rate(s.net.down_kb), rate(s.net.up_kb)));
+        out.push((if crate::i18n::ko() { format!("네트워크 {} ↓{} ↑{}", s.net.iface, rate(s.net.down_kb), rate(s.net.up_kb)) } else { format!("Network {} ↓{} ↑{}", s.net.iface, rate(s.net.down_kb), rate(s.net.up_kb)) }));
     }
     for (name, status) in ai::PROVIDERS.iter().zip(&s.ai) {
         if let AiStatus::Ok(u) = status {
@@ -218,10 +219,10 @@ fn ai_peak(status: &AiStatus) -> Option<f64> {
 fn ago(unix: i64) -> String {
     let secs = (ai::time::now_unix() - unix).max(0);
     match secs {
-        s if s < 60 => "방금".into(),
-        s if s < 3600 => format!("{}분 전", s / 60),
-        s if s < 86_400 => format!("{}시간 전", s / 3600),
-        s => format!("{}일 전", s / 86_400),
+        s if s < 60 => crate::i18n::t("방금", "just now").into(),
+        s if s < 3600 => (if crate::i18n::ko() { format!("{}분 전", s / 60) } else { format!("{}m ago", s / 60) }),
+        s if s < 86_400 => (if crate::i18n::ko() { format!("{}시간 전", s / 3600) } else { format!("{}h ago", s / 3600) }),
+        s => (if crate::i18n::ko() { format!("{}일 전", s / 86_400) } else { format!("{}d ago", s / 86_400) }),
     }
 }
 
@@ -232,20 +233,43 @@ const KEY_HOTKEY: &str = "globalHotkey";
 const KEY_DASHBOARD: &str = "dashboard";
 
 /// 러너 속도 기준 = 저장값 = 메뉴 tag
-const SPEED_SOURCES: [&str; 4] = ["CPU · GPU 중 높은 값 (기본)", "CPU", "GPU", "AI 사용량 (가장 높은 한도)"];
+const SPEED_SOURCES: [(&str, &str); 4] = [
+    ("CPU · GPU 중 높은 값 (기본)", "Higher of CPU · GPU (default)"),
+    ("CPU", "CPU"),
+    ("GPU", "GPU"),
+    ("AI 사용량 (가장 높은 한도)", "AI usage (highest limit)"),
+];
 
 /// 잠자기 방지 선택지: (제목, 지속 시간 초; 0 = 끄기, -1 = 계속)
-const SLEEP_OPTIONS: [(&str, i64); 4] = [("끄기", 0), ("1시간", 3600), ("3시간", 3 * 3600), ("계속 (끌 때까지)", -1)];
+const SLEEP_OPTIONS: [(&str, &str, i64); 4] = [
+    ("끄기", "Off", 0),
+    ("1시간", "1 hour", 3600),
+    ("3시간", "3 hours", 3 * 3600),
+    ("계속 (끌 때까지)", "Until turned off", -1),
+];
+
+/// (한국어, 영어) 쌍에서 현재 언어 고르기
+fn pick<'a>(ko: &'a str, en: &'a str) -> &'a str {
+    if crate::i18n::ko() {
+        ko
+    } else {
+        en
+    }
+}
 
 /// 상태 색: 주황 / 빨강 (macOS 시스템 색과 비슷하게)
 const TINT_WARN: (f64, f64, f64) = (1.0, 0.62, 0.04);
 const TINT_CRIT: (f64, f64, f64) = (1.0, 0.23, 0.19);
 
 /// AI 사용량 경고 설명 (메뉴 항목 툴팁)
-const AI_ALERT_HELP: &str = "각 한도(Claude · Codex 5시간 / 주간, Cursor 월 플랜)의 사용률이 고른 기준을 넘으면 알립니다.\n\
+const AI_ALERT_HELP_KO: &str = "각 한도(Claude · Codex 5시간 / 주간, Cursor 월 플랜)의 사용률이 고른 기준을 넘으면 알립니다.\n\
 예) 80% · 95%: Claude 5시간 한도가 80%를 넘을 때 1번, 95%를 넘을 때 1번.\n\
 같은 한도에서 같은 기준으로는 다시 알리지 않고, 한도가 리셋되면 처음부터 다시 알립니다.\n\
 95% 이상은 '거의 소진' 알림으로 표시됩니다. 알림을 누르면 해당 서비스 사용량 페이지가 열립니다.";
+const AI_ALERT_HELP_EN: &str = "Alerts when a limit (Claude · Codex 5-hour / weekly, Cursor monthly plan) passes the chosen threshold.\n\
+e.g. 80% · 95%: once when the Claude 5-hour limit passes 80%, once more at 95%.\n\
+The same threshold is not repeated for the same limit; alerts start over after the limit resets.\n\
+95% and above shows as 'almost exhausted'. Click an alert to open that service's usage page.";
 const KEY_SYS_ALERTS: &str = "systemAlerts";
 /// 예전 버전의 "사용자 이미지 사용" 설정 (runnerKind 가 없을 때만 참고)
 const KEY_CUSTOM_RUNNER_LEGACY: &str = "customRunner";
@@ -691,6 +715,11 @@ define_class!(
             guard(|| self.select_speed_source(appkit::popup_selected(sender)));
         }
 
+        #[unsafe(method(settingsLanguage:))]
+        fn on_settings_language(&self, sender: &AnyObject) {
+            guard(|| self.select_language(appkit::popup_selected(sender)));
+        }
+
         #[unsafe(method(settingsPreset:))]
         fn on_settings_preset(&self, sender: &AnyObject) {
             guard(|| self.select_alert_preset(appkit::popup_selected(sender)));
@@ -835,12 +864,12 @@ impl Controller {
 
     fn setup(&self) {
         let iv = self.ivars();
-        let quit = appkit::new_action_item("종료", sel!(quit:), "q", self.target());
+        let quit = appkit::new_action_item(crate::i18n::t("종료", "Quit RunCat"), sel!(quit:), "q", self.target());
         appkit::set_item_image(&quit, appkit::symbol("power").as_deref());
 
         // 설정 하위 메뉴
         let settings = appkit::new_info_item();
-        appkit::set_title(&settings, "설정");
+        appkit::set_title(&settings, crate::i18n::t("설정", "Settings"));
         appkit::set_enabled(&settings, true);
         appkit::set_item_image(&settings, appkit::symbol("gearshape").as_deref());
         let submenu = appkit::new_menu();
@@ -861,14 +890,14 @@ impl Controller {
         };
 
         // 알림 하위 메뉴: AI 경고 켜기/끄기 + 기준 + 고온 · 배터리
-        let (alerts_parent, alerts_menu) = sub("알림", "bell");
-        action(&iv.ai_alerts_item, "AI 사용량 경고 (한도 사용률이 기준 이상일 때)", sel!(toggleAiAlerts:), 0);
-        appkit::set_tooltip(&iv.ai_alerts_item, AI_ALERT_HELP);
+        let (alerts_parent, alerts_menu) = sub(crate::i18n::t("알림", "Notifications"), "bell");
+        action(&iv.ai_alerts_item, crate::i18n::t("AI 사용량 경고 (한도 사용률이 기준 이상일 때)", "AI usage alerts (when a limit reaches the threshold)"), sel!(toggleAiAlerts:), 0);
+        appkit::set_tooltip(&iv.ai_alerts_item, pick(AI_ALERT_HELP_KO, AI_ALERT_HELP_EN));
         appkit::menu_add(&alerts_menu, &iv.ai_alerts_item);
         // 설명 줄 (선택 불가, 회색)
         for line in [
-            "    대상: Claude · Codex 의 5시간 / 주간 한도, Cursor 의 월 플랜 한도",
-            "    한도마다 기준을 처음 넘을 때 1번 알림 · 한도가 리셋되면 다시 알림",
+                crate::i18n::t("    대상: Claude · Codex 의 5시간 / 주간 한도, Cursor 의 월 플랜 한도", "    Limits: Claude · Codex 5-hour / weekly, Cursor monthly plan"),
+                crate::i18n::t("    한도마다 기준을 처음 넘을 때 1번 알림 · 한도가 리셋되면 다시 알림", "    Once per threshold per limit · again after the limit resets"),
         ] {
             let info = appkit::new_info_item();
             appkit::set_attributed_title(
@@ -877,27 +906,27 @@ impl Controller {
             );
             appkit::menu_add(&alerts_menu, &info);
         }
-        for (i, (item, (title, _))) in iv.preset_items.iter().zip(notify::ALERT_PRESETS).enumerate() {
-            action(item, &format!("    {title} 에서 알림"), sel!(selectAlertPreset:), i as isize);
-            appkit::set_tooltip(item, AI_ALERT_HELP);
+        for (i, item) in iv.preset_items.iter().enumerate() {
+            action(item, &(if crate::i18n::ko() { format!("    {} 에서 알림", notify::preset_label(i)) } else { format!("    Alert at {}", notify::preset_label(i)) }), sel!(selectAlertPreset:), i as isize);
+            appkit::set_tooltip(item, pick(AI_ALERT_HELP_KO, AI_ALERT_HELP_EN));
             appkit::menu_add(&alerts_menu, item);
         }
         appkit::menu_add(&alerts_menu, &appkit::separator());
         action(
             &iv.sys_alerts_item,
-            &format!("CPU 고온 ({:.0}°C 이상 3분) · 배터리 부족 (20% · 10%)", notify::HOT_TEMP),
+            &(if crate::i18n::ko() { format!("CPU 고온 ({:.0}°C 이상 3분) · 배터리 부족 (20% · 10%)", notify::HOT_TEMP) } else { format!("CPU heat ({:.0}°C+ for 3 min) · low battery (20% · 10%)", notify::HOT_TEMP) }),
             sel!(toggleSystemAlerts:),
             0,
         );
         appkit::menu_add(&alerts_menu, &iv.sys_alerts_item);
 
         // 러너 모양 하위 메뉴
-        let (runner_parent, runner_menu) = sub("러너 모양", "hare");
-        for (item, (kind, title)) in iv.runner_items.iter().zip(RUNNER_MENU) {
-            action(item, title, sel!(selectRunner:), kind as isize);
+        let (runner_parent, runner_menu) = sub(crate::i18n::t("러너 모양", "Runner"), "hare");
+        for (item, (kind, ko, en)) in iv.runner_items.iter().zip(RUNNER_MENU) {
+            action(item, pick(ko, en), sel!(selectRunner:), kind as isize);
         }
         let open_folder = appkit::new_info_item();
-        action(&open_folder, "사용자 이미지 폴더 열기…", sel!(openRunnerFolder:), 0);
+        action(&open_folder, crate::i18n::t("사용자 이미지 폴더 열기…", "Open Custom Images Folder…"), sel!(openRunnerFolder:), 0);
         appkit::set_item_image(&open_folder, appkit::symbol("folder").as_deref());
         for item in &iv.runner_items {
             appkit::menu_add(&runner_menu, item);
@@ -905,25 +934,25 @@ impl Controller {
         appkit::menu_add(&runner_menu, &appkit::separator());
         appkit::menu_add(&runner_menu, &open_folder);
         appkit::menu_add(&runner_menu, &appkit::separator());
-        action(&iv.status_color_item, "상태 색 표시 (경고 시 주황 · 빨강)", sel!(toggleStatusColor:), 0);
+        action(&iv.status_color_item, crate::i18n::t("상태 색 표시 (경고 시 주황 · 빨강)", "Status color (orange / red on warnings)"), sel!(toggleStatusColor:), 0);
         appkit::set_tooltip(
             &iv.status_color_item,
-            "빨강: AI 한도 95% 이상 · CPU 100°C 이상 · 배터리 10% 이하\n주황: AI 한도 80% 이상 · CPU 90°C 이상 · 배터리 20% 이하",
+            crate::i18n::t("빨강: AI 한도 95% 이상 · CPU 100°C 이상 · 배터리 10% 이하\n주황: AI 한도 80% 이상 · CPU 90°C 이상 · 배터리 20% 이하", "Red: AI limit 95%+ · CPU 100°C+ · battery 10% or less\nOrange: AI limit 80%+ · CPU 90°C+ · battery 20% or less"),
         );
         appkit::menu_add(&runner_menu, &iv.status_color_item);
         let speed_parent = appkit::new_info_item();
-        appkit::set_title(&speed_parent, "달리는 속도 기준");
+        appkit::set_title(&speed_parent, crate::i18n::t("달리는 속도 기준", "Speed Follows"));
         appkit::set_enabled(&speed_parent, true);
         let speed_menu = appkit::new_menu();
-        for (i, (item, title)) in iv.speed_items.iter().zip(SPEED_SOURCES).enumerate() {
-            action(item, title, sel!(selectSpeedSource:), i as isize);
+        for (i, (item, (ko, en))) in iv.speed_items.iter().zip(SPEED_SOURCES).enumerate() {
+            action(item, pick(ko, en), sel!(selectSpeedSource:), i as isize);
             appkit::menu_add(&speed_menu, item);
         }
         appkit::set_submenu(&speed_parent, &speed_menu);
         appkit::menu_add(&runner_menu, &speed_parent);
         // 메뉴 막대 표시 하위 메뉴
         let bar_parent = appkit::new_info_item();
-        appkit::set_title(&bar_parent, "메뉴 막대 표시");
+        appkit::set_title(&bar_parent, crate::i18n::t("메뉴 막대 표시", "Menu Bar Display"));
         appkit::set_enabled(&bar_parent, true);
         appkit::set_item_image(&bar_parent, appkit::symbol("menubar.rectangle").as_deref());
         let bar_menu = appkit::new_menu();
@@ -947,14 +976,14 @@ impl Controller {
         appkit::set_item_image(&iv.login_item, appkit::symbol("arrow.right.circle").as_deref());
         action(
             &iv.hotkey_item,
-            &format!("단축키 {} 로 메뉴 열기", crate::hotkey::DESCRIPTION),
+            &(if crate::i18n::ko() { format!("단축키 {} 로 메뉴 열기", crate::hotkey::DESCRIPTION) } else { format!("Open menu with {}", crate::hotkey::DESCRIPTION) }),
             sel!(toggleHotkey:),
             0,
         );
         appkit::set_item_image(&iv.hotkey_item, appkit::symbol("keyboard").as_deref());
-        action(&iv.dashboard_item, "대시보드 카드로 보기", sel!(toggleDashboard:), 0);
+        action(&iv.dashboard_item, crate::i18n::t("대시보드 카드로 보기", "Show Dashboard Card"), sel!(toggleDashboard:), 0);
         appkit::set_item_image(&iv.dashboard_item, appkit::symbol("rectangle.grid.1x2").as_deref());
-        let open_settings = appkit::new_action_item("설정 창 열기…", sel!(openSettings:), ",", self.target());
+        let open_settings = appkit::new_action_item(crate::i18n::t("설정 창 열기…", "Open Settings Window…"), sel!(openSettings:), ",", self.target());
         appkit::set_item_image(&open_settings, appkit::symbol("slider.horizontal.3").as_deref());
         for item in [&alerts_parent, &bar_parent, &runner_parent, &iv.dashboard_item, &iv.hotkey_item, &iv.login_item] {
             appkit::menu_add(&submenu, item);
@@ -962,7 +991,7 @@ impl Controller {
         appkit::menu_add(&submenu, &appkit::separator());
         appkit::menu_add(&submenu, &open_settings);
         appkit::set_submenu(&settings, &submenu);
-        appkit::set_title(&settings, "빠른 설정");
+        appkit::set_title(&settings, crate::i18n::t("빠른 설정", "Quick Settings"));
 
         // 대시보드 카드
         appkit::set_item_view(&iv.items.dash, &iv.dashboard.view);
@@ -971,29 +1000,29 @@ impl Controller {
         appkit::set_enabled(&iv.sleep_parent, true);
         appkit::set_item_image(&iv.sleep_parent, appkit::symbol("cup.and.saucer").as_deref());
         let sleep_menu = appkit::new_menu();
-        for (i, (item, (title, _))) in iv.sleep_items.iter().zip(SLEEP_OPTIONS).enumerate() {
-            action(item, title, sel!(selectSleep:), i as isize);
+        for (i, (item, (ko, en, _))) in iv.sleep_items.iter().zip(SLEEP_OPTIONS).enumerate() {
+            action(item, pick(ko, en), sel!(selectSleep:), i as isize);
             appkit::menu_add(&sleep_menu, item);
         }
         appkit::set_submenu(&iv.sleep_parent, &sleep_menu);
         appkit::set_tooltip(
             &iv.sleep_parent,
-            "자리를 비워도 Mac 이 잠들지 않게 합니다 (화면은 평소대로 꺼짐).\n배터리 사용 중 덮개를 닫으면 macOS 가 그래도 잠재웁니다.",
+            crate::i18n::t("자리를 비워도 Mac 이 잠들지 않게 합니다 (화면은 평소대로 꺼짐).\n배터리 사용 중 덮개를 닫으면 macOS 가 그래도 잠재웁니다.", "Keeps the Mac awake while idle (the display still turns off).\nOn battery, closing the lid still puts it to sleep."),
         );
         self.refresh_sleep_items();
 
         // 상태 요약 복사
         let copy_item = appkit::new_info_item();
-        action(&copy_item, "상태 요약 복사", sel!(copySummary:), 0);
+        action(&copy_item, crate::i18n::t("상태 요약 복사", "Copy Status Summary"), sel!(copySummary:), 0);
         appkit::set_item_image(&copy_item, appkit::symbol("doc.on.clipboard").as_deref());
 
         // Top 프로세스 행: 누르면 하위 메뉴 (활성 상태 보기 / 종료…)
         for (i, row) in iv.items.top_cpu.iter().chain(&iv.items.top_mem).enumerate() {
             let menu = appkit::new_menu();
             let open = appkit::new_info_item();
-            action(&open, "활성 상태 보기에서 보기", sel!(procOpenMonitor:), i as isize);
+            action(&open, crate::i18n::t("활성 상태 보기에서 보기", "Show in Activity Monitor"), sel!(procOpenMonitor:), i as isize);
             let kill = appkit::new_info_item();
-            action(&kill, "종료…", sel!(procTerminate:), i as isize);
+            action(&kill, crate::i18n::t("종료…", "Quit Process…"), sel!(procTerminate:), i as isize);
             appkit::menu_add(&menu, &open);
             appkit::menu_add(&menu, &kill);
             appkit::set_submenu(row, &menu);
@@ -1001,7 +1030,7 @@ impl Controller {
         }
 
         // 메인 메뉴에서도 바로 설정 창을 열 수 있게 (⌘,)
-        let settings_window_item = appkit::new_action_item("설정…", sel!(openSettings:), ",", self.target());
+        let settings_window_item = appkit::new_action_item(crate::i18n::t("설정…", "Settings…"), sel!(openSettings:), ",", self.target());
         appkit::set_item_image(&settings_window_item, appkit::symbol("gearshape.2").as_deref());
         iv.items.build_menu(
             &iv.menu,
@@ -1145,7 +1174,7 @@ impl Controller {
                 Err(msg) => {
                     if interactive {
                         let app = appkit::shared_app();
-                        appkit::show_alert(&app, "사용자 이미지를 불러오지 못했습니다.", &msg);
+                        appkit::show_alert(&app, crate::i18n::t("사용자 이미지를 불러오지 못했습니다.", "Could not load custom images."), &msg);
                     }
                     (RUNNER_CAT, default_frames())
                 }
@@ -1159,7 +1188,7 @@ impl Controller {
         if interactive {
             appkit::defaults_set_int(KEY_RUNNER, shown as isize);
         }
-        for (item, (kind, _)) in iv.runner_items.iter().zip(RUNNER_MENU) {
+        for (item, (kind, _, _)) in iv.runner_items.iter().zip(RUNNER_MENU) {
             appkit::set_checked(item, kind == shown);
         }
         self.schedule_animation(0.1);
@@ -1170,12 +1199,12 @@ impl Controller {
         let iv = self.ivars();
         if iv.settings_window.borrow().is_none() {
             let choices = crate::settings::Choices {
-                runners: RUNNER_MENU.iter().map(|r| r.1).collect(),
-                speeds: SPEED_SOURCES.to_vec(),
+                runners: RUNNER_MENU.iter().map(|r| pick(r.1, r.2)).collect(),
+                speeds: SPEED_SOURCES.iter().map(|r| pick(r.0, r.1)).collect(),
                 bar_metrics: BAR_METRICS.iter().map(|m| m.title()).collect(),
-                presets: notify::ALERT_PRESETS.iter().map(|p| p.0).collect(),
-                sys_alert_title: format!("CPU 고온 ({:.0}°C 이상 3분) · 배터리 부족 (20% · 10%) 알림", notify::HOT_TEMP),
-                hotkey_title: format!("단축키 {} 로 메뉴 열기", crate::hotkey::DESCRIPTION),
+                presets: (0..notify::ALERT_PRESETS.len()).map(notify::preset_label).collect(),
+                sys_alert_title: (if crate::i18n::ko() { format!("CPU 고온 ({:.0}°C 이상 3분) · 배터리 부족 (20% · 10%) 알림", notify::HOT_TEMP) } else { format!("CPU heat ({:.0}°C+ for 3 min) · low battery (20% · 10%) alerts", notify::HOT_TEMP) }),
+                hotkey_title: (if crate::i18n::ko() { format!("단축키 {} 로 메뉴 열기", crate::hotkey::DESCRIPTION) } else { format!("Open menu with {}", crate::hotkey::DESCRIPTION) }),
             };
             *iv.settings_window.borrow_mut() = Some(crate::settings::SettingsWindow::new(self.target(), &choices));
         }
@@ -1209,8 +1238,31 @@ impl Controller {
             ai_alerts_on: self.shared().ai_alerts.load(Ordering::Relaxed),
             preset_index: self.shared().alert_preset.load(Ordering::Relaxed),
             sys_alerts_on: self.shared().sys_alerts.load(Ordering::Relaxed),
+            language_index: {
+                let saved = appkit::defaults_string(crate::i18n::KEY_LANGUAGE);
+                crate::settings::LANGUAGES.iter().position(|l| l.0 == saved.as_deref()).unwrap_or(0)
+            },
         };
         w.sync(&values);
+    }
+
+    /// 언어 저장. 메뉴 문구는 시작할 때 만들어지므로 다시 실행해야 적용된다.
+    fn select_language(&self, idx: isize) {
+        let Some(&(code, _)) = usize::try_from(idx).ok().and_then(|i| crate::settings::LANGUAGES.get(i)) else { return };
+        if appkit::defaults_string(crate::i18n::KEY_LANGUAGE).as_deref() == code {
+            return;
+        }
+        appkit::defaults_set_string(crate::i18n::KEY_LANGUAGE, code);
+        let app = appkit::shared_app();
+        if appkit::confirm(
+            &app,
+            "RunCat 을 다시 시작할까요? / Restart RunCat?",
+            "언어는 다시 시작하면 적용됩니다.\nThe language applies after a restart.",
+            "다시 시작 / Restart",
+            "나중에 / Later",
+        ) {
+            appkit::relaunch_app();
+        }
     }
 
     fn dashboard_on(&self) -> bool {
@@ -1280,8 +1332,8 @@ impl Controller {
                 let app = appkit::shared_app();
                 appkit::show_alert(
                     &app,
-                    "단축키를 등록하지 못했습니다.",
-                    &format!("{} 를 다른 앱이 이미 쓰고 있을 수 있습니다.", crate::hotkey::DESCRIPTION),
+                    crate::i18n::t("단축키를 등록하지 못했습니다.", "Could not register the shortcut."),
+                    &(if crate::i18n::ko() { format!("{} 를 다른 앱이 이미 쓰고 있을 수 있습니다.", crate::hotkey::DESCRIPTION) } else { format!("Another app may already be using {}.", crate::hotkey::DESCRIPTION) }),
                 );
                 slot = iv.hotkey.borrow_mut();
             }
@@ -1297,7 +1349,7 @@ impl Controller {
 
     fn select_sleep(&self, tag: isize) {
         let iv = self.ivars();
-        let Some(&(_, secs)) = usize::try_from(tag).ok().and_then(|i| SLEEP_OPTIONS.get(i)) else { return };
+        let Some(&(_, _, secs)) = usize::try_from(tag).ok().and_then(|i| SLEEP_OPTIONS.get(i)) else { return };
         *iv.sleep_guard.borrow_mut() = None;
         iv.sleep_until.set(None);
         if secs != 0 {
@@ -1308,7 +1360,7 @@ impl Controller {
                 }
                 None => {
                     let app = appkit::shared_app();
-                    appkit::show_alert(&app, "잠자기 방지를 켜지 못했습니다.", "macOS 가 전원 설정 변경을 거부했습니다.");
+                    appkit::show_alert(&app, crate::i18n::t("잠자기 방지를 켜지 못했습니다.", "Could not prevent sleep."), crate::i18n::t("macOS 가 전원 설정 변경을 거부했습니다.", "macOS refused the power assertion."));
                 }
             }
         }
@@ -1335,9 +1387,9 @@ impl Controller {
         let iv = self.ivars();
         let active = self.sleep_active();
         let title = match (active, iv.sleep_until.get()) {
-            (false, _) => "잠자기 방지".to_string(),
-            (true, Some(t)) => format!("잠자기 방지 · {}까지", ai::time::local_clock(t)),
-            (true, None) => "잠자기 방지 · 켜짐".to_string(),
+            (false, _) => crate::i18n::t("잠자기 방지", "Prevent Sleep").to_string(),
+            (true, Some(t)) => (if crate::i18n::ko() { format!("잠자기 방지 · {}까지", ai::time::local_clock(t)) } else { format!("Prevent Sleep · until {}", ai::time::local_clock(t)) }),
+            (true, None) => crate::i18n::t("잠자기 방지 · 켜짐", "Prevent Sleep · On").to_string(),
         };
         appkit::set_title(&iv.sleep_parent, &title);
         appkit::set_checked(&iv.sleep_parent, active);
@@ -1362,22 +1414,22 @@ impl Controller {
         };
         let app = appkit::shared_app();
         if pid <= 1 || pid == std::process::id() {
-            appkit::show_alert(&app, "이 프로세스는 종료할 수 없습니다.", &format!("{name} (PID {pid})"));
+            appkit::show_alert(&app, crate::i18n::t("이 프로세스는 종료할 수 없습니다.", "This process cannot be terminated."), &format!("{name} (PID {pid})"));
             return;
         }
         let ok = appkit::confirm(
             &app,
-            &format!("{name} 을(를) 종료할까요?"),
-            &format!("PID {pid} 에 종료 신호(SIGTERM)를 보냅니다. 저장하지 않은 작업은 사라질 수 있습니다."),
-            "종료",
-            "취소",
+            &(if crate::i18n::ko() { format!("{name} 을(를) 종료할까요?") } else { format!("Quit {name}?") }),
+            &(if crate::i18n::ko() { format!("PID {pid} 에 종료 신호(SIGTERM)를 보냅니다. 저장하지 않은 작업은 사라질 수 있습니다.") } else { format!("Sends SIGTERM to PID {pid}. Unsaved work may be lost.") }),
+            crate::i18n::t("종료", "Quit"),
+            crate::i18n::t("취소", "Cancel"),
         );
         if !ok {
             return;
         }
         match crate::metrics::process::terminate(pid, &name) {
             Ok(()) => {}
-            Err(msg) => appkit::show_alert(&app, "프로세스를 종료하지 못했습니다.", &msg),
+            Err(msg) => appkit::show_alert(&app, crate::i18n::t("프로세스를 종료하지 못했습니다.", "Could not terminate the process."), &msg),
         }
     }
 
@@ -1611,7 +1663,7 @@ impl Controller {
         use appkit::LoginItemStatus as S;
         let iv = self.ivars();
         let item = &iv.login_item;
-        const LABEL: &str = "로그인 시 자동 실행";
+        let label_text = crate::i18n::t("로그인 시 자동 실행", "Launch at Login");
 
         let status = appkit::login_item_status();
         if status == S::Unsupported {
@@ -1622,7 +1674,7 @@ impl Controller {
         appkit::set_hidden(item, false);
 
         if !appkit::running_from_app_bundle() {
-            appkit::set_title(item, &format!("{LABEL} (RunCat.app 으로 실행 시 사용 가능)"));
+            appkit::set_title(item, &(if crate::i18n::ko() { format!("{} (RunCat.app 으로 실행 시 사용 가능)", label_text) } else { format!("{} (available when run as RunCat.app)", label_text) }));
             appkit::set_checked(item, false);
             appkit::set_enabled(item, false);
             return;
@@ -1630,9 +1682,9 @@ impl Controller {
         appkit::set_enabled(item, true);
         appkit::set_checked(item, status == S::Enabled);
         let title = match (status, iv.login_item_error.get()) {
-            (_, Some(err)) => format!("{LABEL} ({err})"),
-            (S::RequiresApproval, None) => format!("{LABEL} (시스템 설정에서 허용 필요)"),
-            _ => LABEL.to_string(),
+            (_, Some(err)) => format!("{label_text} ({err})"),
+            (S::RequiresApproval, None) => (if crate::i18n::ko() { format!("{} (시스템 설정에서 허용 필요)", label_text) } else { format!("{} (needs approval in System Settings)", label_text) }),
+            _ => label_text.to_string(),
         };
         appkit::set_title(item, &title);
     }
@@ -1645,8 +1697,8 @@ impl Controller {
         let ok = appkit::set_login_item(enable);
         iv.login_item_error.set(match (ok, enable) {
             (true, _) => None,
-            (false, true) => Some("등록 실패 — 앱을 /Applications 로 옮긴 뒤 다시 시도"),
-            (false, false) => Some("해제 실패"),
+            (false, true) => Some(crate::i18n::t("등록 실패 — 앱을 /Applications 로 옮긴 뒤 다시 시도", "Failed — move the app to /Applications and retry")),
+            (false, false) => Some(crate::i18n::t("해제 실패", "Failed to disable")),
         });
         if enable && ok && appkit::login_item_status() == S::RequiresApproval {
             appkit::open_login_items_settings();
@@ -1716,7 +1768,7 @@ impl Controller {
         // Fan
         let fan_pct = |rpm: f64, max: f64| if max > 0.0 { rpm / max * 100.0 } else { 0.0 };
         match s.fans.as_slice() {
-            [] => st.set_text(&it.fan, &st.title, format!("{}팬 없음", label("Fan"))),
+            [] => st.set_text(&it.fan, &st.title, (if crate::i18n::ko() { format!("{}팬 없음", label("Fan")) } else { format!("{}no fan", label("Fan")) })),
             [f] => {
                 let pct = fan_pct(f.rpm, f.max_rpm);
                 st.set(
@@ -1783,7 +1835,7 @@ impl Controller {
             &st.title,
             &[n(format!("{}{}  ", label("Disk"), bar(s.disk.pct, 8))), (format!("{:.0}%", s.disk.pct), usage(s.disk.pct))],
         );
-        st.set_text(&it.disk_sub, &st.sub, format!("  {:.1} GB / {:.1} GB 사용 중", s.disk.used_gb, s.disk.total_gb));
+        st.set_text(&it.disk_sub, &st.sub, (if crate::i18n::ko() { format!("  {:.1} GB / {:.1} GB 사용 중", s.disk.used_gb, s.disk.total_gb) } else { format!("  {:.1} GB / {:.1} GB used", s.disk.used_gb, s.disk.total_gb) }));
 
         // Battery
         match &s.bat {
@@ -1859,7 +1911,7 @@ impl Controller {
                 st.set_text(
                     &it.ol_gpu,
                     &st.sub,
-                    format!("  GPU  Renderer {}%  Tiler {}%  (시스템 전체)", s.gpu.renderer, s.gpu.tiler),
+                    (if crate::i18n::ko() { format!("  GPU  Renderer {}%  Tiler {}%  (시스템 전체)", s.gpu.renderer, s.gpu.tiler) } else { format!("  GPU  Renderer {}%  Tiler {}%  (system-wide)", s.gpu.renderer, s.gpu.tiler) }),
                 );
                 appkit::set_hidden(&it.ol_gpu, false);
 
@@ -1872,7 +1924,7 @@ impl Controller {
                 }
             }
             None => {
-                st.set_text(&it.ol_model, &st.muted, "Ollama: 로드된 모델 없음".into());
+                st.set_text(&it.ol_model, &st.muted, crate::i18n::t("Ollama: 로드된 모델 없음", "Ollama: no model loaded").into());
                 for item in [&it.ol_vram, &it.ol_arch, &it.ol_gpu, &it.ol_cpu] {
                     appkit::set_hidden(item, true);
                 }
@@ -1906,7 +1958,7 @@ impl Controller {
                         title.push((plan.clone(), Tone::Normal));
                     }
                     if u.stale {
-                        title.push((format!("  (갱신 실패 · {} 값)", ago(u.fetched_at)), Tone::Warn));
+                        title.push(((if crate::i18n::ko() { format!("  (갱신 실패 · {} 값)", ago(u.fetched_at)) } else { format!("  (update failed · from {})", ago(u.fetched_at)) }), Tone::Warn));
                     }
                     st.set(&rows.title, &st.title, &title);
                     appkit::set_hidden(&rows.title, false);
@@ -1921,7 +1973,7 @@ impl Controller {
                         let segs = if was_reset {
                             vec![
                                 (format!("  {:<10}{}  ", b.label, bar(0.0, 10)), Tone::Normal),
-                                ("  리셋됨 · 다음 조회 때 갱신".to_string(), Tone::Normal),
+                                (crate::i18n::t("  리셋됨 · 다음 조회 때 갱신", "  reset · updates on next fetch").to_string(), Tone::Normal),
                             ]
                         } else {
                             let mut tail: Vec<String> = Vec::new();
@@ -1940,7 +1992,7 @@ impl Controller {
                             ];
                             // 이 속도면 리셋 전에 소진
                             if let Some(eta) = u.forecast.get(i).copied().flatten() {
-                                segs.push((format!("  · 이 속도면 {} 소진", ai::time::local_clock(eta)), Tone::Crit));
+                                segs.push(((if crate::i18n::ko() { format!("  · 이 속도면 {} 소진", ai::time::local_clock(eta)) } else { format!("  · runs out at {} at this pace", ai::time::local_clock(eta)) }), Tone::Crit));
                             }
                             segs
                         };

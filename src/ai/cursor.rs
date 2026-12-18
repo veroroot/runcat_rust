@@ -38,9 +38,9 @@ fn read_token() -> Result<String, FetchError> {
             .arg("SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken' LIMIT 1;"),
         Duration::from_secs(5),
     )
-    .ok_or_else(|| FetchError::Transient("Cursor DB 읽기 시간 초과".into()))?;
+    .ok_or_else(|| FetchError::Transient(crate::i18n::t("Cursor DB 읽기 시간 초과", "Cursor DB read timed out").into()))?;
     if !out.status.success() {
-        return Err(FetchError::Transient("Cursor DB 읽기 실패".into()));
+        return Err(FetchError::Transient(crate::i18n::t("Cursor DB 읽기 실패", "Cursor DB read failed").into()));
     }
     let token = String::from_utf8_lossy(&out.stdout).trim().trim_matches('"').to_string();
     if token.split('.').count() < 3 {
@@ -106,12 +106,12 @@ fn usage(v: &Value) -> ProviderUsage {
                 reset_at: None,
                 extra: Some(format!("{} / {}", dollars(used), dollars(limit))),
             }),
-            None if used > 0.0 => notes.push(format!("On-demand 사용 {}", dollars(used))),
+            None if used > 0.0 => notes.push((if crate::i18n::ko() { format!("On-demand 사용 {}", dollars(used)) } else { format!("On-demand used {}", dollars(used)) })),
             None => {}
         }
     }
     if v.get("isUnlimited").and_then(Value::as_bool) == Some(true) {
-        notes.push("무제한 플랜".into());
+        notes.push(crate::i18n::t("무제한 플랜", "Unlimited plan").into());
     }
     let plan = v.get("membershipType").and_then(Value::as_str).filter(|s| !s.is_empty()).map(|s| {
         s.split('_').map(|w| w.chars().take(1).flat_map(char::to_uppercase).chain(w.chars().skip(1)).collect::<String>()).collect::<Vec<_>>().join(" ")
@@ -124,14 +124,14 @@ impl Provider for Cursor {
         let token = read_token()?;
         let payload = jwt_payload(&token).ok_or(FetchError::NotConfigured)?;
         if num(payload.get("exp")).is_some_and(|exp| (exp as i64) <= now_unix()) {
-            return Err(FetchError::Auth("토큰 만료 — Cursor 를 실행하면 갱신됩니다".into()));
+            return Err(FetchError::Auth(crate::i18n::t("토큰 만료 — Cursor 를 실행하면 갱신됩니다", "Token expired — open Cursor to refresh").into()));
         }
         let sub = payload.get("sub").and_then(Value::as_str).ok_or(FetchError::NotConfigured)?;
         let user_id = sub.rsplit('|').next().unwrap_or(sub);
         let cookie = format!("WorkosCursorSessionToken={user_id}%3A%3A{token}");
         match get_json(USAGE_URL, &[("Cookie", cookie.as_str())]) {
             Ok(v) => Ok(usage(&v)),
-            Err(FetchError::Auth(_)) => Err(FetchError::Auth("인증 실패 — Cursor 에서 다시 로그인하세요".into())),
+            Err(FetchError::Auth(_)) => Err(FetchError::Auth(crate::i18n::t("인증 실패 — Cursor 에서 다시 로그인하세요", "Auth failed — log in again in Cursor").into())),
             Err(e) => Err(e),
         }
     }
