@@ -1,11 +1,20 @@
-# 태그(v*)를 push 하면 Windows 설치 파일 · zip 과 macOS .app zip 을 만들어 GitHub Release 에 올린다.
-#   git tag v0.2.0 && git push origin v0.2.0
+# 태그(v*)를 push 하거나 GitHub 화면에서 Release 를 게시하면 Windows 설치 파일 · zip 과
+# macOS .app zip 을 만들어 그 Release 에 올린다.
+#   git tag v0.2.0 && git push origin v0.2.0      → Release 를 새로 만든다 (노트 자동 작성)
+#   GitHub → Releases → Draft a new release       → 직접 쓴 노트는 그대로 두고 파일만 붙인다
 # 태그 버전은 Cargo.toml 의 version 과 같아야 한다.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
+
+# 화면에서 Release 를 게시하면 태그 push 와 Release 게시가 함께 일어날 수 있어 한 번에 하나씩 돌린다.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -108,8 +117,13 @@ jobs:
           - macOS: zip 을 풀어 `RunCat.app` 을 `/Applications` 로 옮긴 뒤 처음 한 번 **우클릭 → 열기**
             (또는 `xattr -dr com.apple.quarantine /Applications/RunCat.app`).
           NOTES
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "RunCat $VERSION" \
-            --notes-file notes.md \
-            --generate-notes
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # 이미 있는 Release (화면에서 직접 작성): 노트는 건드리지 않고 파일만 올린다.
+            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "RunCat $VERSION" \
+              --notes-file notes.md \
+              --generate-notes
+          fi
