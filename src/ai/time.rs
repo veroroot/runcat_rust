@@ -105,3 +105,20 @@ mod tests {
         assert_eq!(window_label(604_800), "7d");
     }
 }
+
+/// 로컬 시각 표시: 오늘이면 "14:40", 다른 날이면 "12/19 09:10".
+pub fn local_clock(unix: i64) -> String {
+    fn local(t: i64) -> Option<libc::tm> {
+        let tt: libc::time_t = t as libc::time_t;
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: tt / tm 은 유효한 지역 변수, localtime_r 은 스레드 안전.
+        let ok = unsafe { !libc::localtime_r(&tt, &mut tm).is_null() };
+        ok.then_some(tm)
+    }
+    let (Some(t), Some(today)) = (local(unix), local(now_unix())) else { return "--:--".into() };
+    if (t.tm_year, t.tm_yday) == (today.tm_year, today.tm_yday) {
+        format!("{:02}:{:02}", t.tm_hour, t.tm_min)
+    } else {
+        format!("{}/{} {:02}:{:02}", t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min)
+    }
+}

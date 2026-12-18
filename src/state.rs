@@ -129,6 +129,10 @@ pub struct ProviderUsage {
     pub stale: bool,
     /// 이 값을 받아온 시각 (unix 초)
     pub fetched_at: i64,
+    /// 한도별 소진 예상 시각 (bars 와 같은 순서; 리셋 전에 소진되지 않으면 None)
+    pub forecast: Vec<Option<i64>>,
+    /// 첫 번째 한도의 최근 사용률 기록 (시각, %)
+    pub trend: Vec<(i64, f64)>,
 }
 
 #[derive(Clone, Default, Debug)]

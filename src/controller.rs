@@ -329,6 +329,8 @@ struct Items {
 
 struct AiRows {
     title: Id,
+    /// 첫 번째 한도의 최근 5시간 추이 그래프
+    trend: Id,
     bars: Vec<Id>,
     notes: Vec<Id>,
 }
@@ -362,6 +364,7 @@ impl Items {
                 .iter()
                 .map(|_| AiRows {
                     title: n(),
+                    trend: n(),
                     bars: (0..AI_BARS).map(|_| n()).collect(),
                     notes: (0..AI_NOTES).map(|_| n()).collect(),
                 })
@@ -400,6 +403,7 @@ impl Items {
         for rows in &self.ai {
             add(&rows.title);
             rows.bars.iter().for_each(|i| add(i));
+            add(&rows.trend);
             rows.notes.iter().for_each(|i| add(i));
         }
         add(&self.ai_sep);
@@ -1331,6 +1335,7 @@ impl Controller {
         for ((name, status), rows) in ai::PROVIDERS.iter().zip(&s.ai).zip(&it.ai) {
             let hide_all = || {
                 appkit::set_hidden(&rows.title, true);
+                appkit::set_hidden(&rows.trend, true);
                 rows.bars.iter().chain(&rows.notes).for_each(|i| appkit::set_hidden(i, true));
             };
             match status {
@@ -1375,14 +1380,32 @@ impl Controller {
                             }
                             let tail =
                                 if tail.is_empty() { String::new() } else { format!("  · {}", tail.join(" · ")) };
-                            vec![
+                            let mut segs = vec![
                                 (format!("  {:<10}{}  ", b.label, bar(b.pct, 10)), Tone::Normal),
                                 (format!("{:>3.0}%", b.pct), usage(b.pct)),
                                 (tail, Tone::Normal),
-                            ]
+                            ];
+                            // 이 속도면 리셋 전에 소진
+                            if let Some(eta) = u.forecast.get(i).copied().flatten() {
+                                segs.push((format!("  · 이 속도면 {} 소진", ai::time::local_clock(eta)), Tone::Crit));
+                            }
+                            segs
                         };
                         st.set(item, &st.row, &segs);
                         appkit::set_hidden(item, false);
+                    }
+                    // 첫 번째 한도의 최근 5시간 추이
+                    let trend = graph::render_trend_png(&u.trend, ai::time::now_unix(), graph::CPU_COLOR)
+                        .and_then(|png| {
+                            let size = Size { width: graph::TREND_W, height: graph::TREND_H };
+                            appkit::image_from_png(&png, Some(size), None, false)
+                        });
+                    match trend {
+                        Some(img) => {
+                            appkit::set_image(&rows.trend, &img);
+                            appkit::set_hidden(&rows.trend, false);
+                        }
+                        None => appkit::set_hidden(&rows.trend, true),
                     }
                     for (i, item) in rows.notes.iter().enumerate() {
                         match u.notes.get(i) {

@@ -10,6 +10,7 @@ mod claude;
 mod codex;
 mod cursor;
 mod http;
+pub mod history;
 pub mod time;
 
 use std::io::Read;
@@ -135,6 +136,7 @@ pub fn run(shared: Arc<Shared>) {
         .map(|provider| Slot { provider, next_at: now, last_attempt: None, blocked_until: None })
         .collect();
     let mut alerts = AlertTracker::load();
+    let mut history = history::UsageHistory::default();
     // 잠자기 감지용: Instant 는 macOS 잠자기 동안 멈추고 벽시계는 흐른다.
     let mut last_wall = time::now_unix();
     let mut last_mono = Instant::now();
@@ -167,7 +169,11 @@ pub fn run(shared: Arc<Shared>) {
                 }
                 slot.last_attempt = Some(now);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| slot.provider.fetch()))
-                    .unwrap_or_else(|_| Err(FetchError::Transient("내부 오류".into())));
+                    .unwrap_or_else(|_| Err(FetchError::Transient("내부 오류".into())))
+                    .map(|mut u| {
+                        history.record(PROVIDERS[i], &mut u, time::now_unix());
+                        u
+                    });
 
                 let mut s = shared.lock();
                 let (status, next, block) = merge(&s.ai[i], result);

@@ -64,7 +64,7 @@ pub fn usage_url(provider: &str) -> Option<&'static str> {
     }
 }
 
-fn same_window(a: Option<i64>, b: Option<i64>) -> bool {
+pub(crate) fn same_window(a: Option<i64>, b: Option<i64>) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => (a - b).abs() <= RESET_TOLERANCE_SECS,
         (None, None) => true,

@@ -90,3 +90,73 @@ pub fn render_png(history: &History) -> Option<Vec<u8>> {
 
     pm.encode_png().ok()
 }
+
+/// AI 사용량 추이 미니 그래프 크기 (pt)
+pub const TREND_W: f64 = 200.0;
+pub const TREND_H: f64 = 22.0;
+/// 표시 구간 (초)
+pub const TREND_SPAN: i64 = 5 * 3600;
+
+/// AI 한도 사용률 추이 (최근 5시간). 기록이 2개 미만이면 None.
+/// x 축은 시간(오른쪽 끝 = 지금), y 축은 0~100%. 80% 선을 옅게 그린다.
+pub fn render_trend_png(points: &[(i64, f64)], now: i64, color: (u8, u8, u8)) -> Option<Vec<u8>> {
+    let pts: Vec<(i64, f64)> = points.iter().copied().filter(|(t, _)| now - t <= TREND_SPAN).collect();
+    if pts.len() < 2 {
+        return None;
+    }
+    let w = (TREND_W as f32 * SCALE) as u32;
+    let h = (TREND_H as f32 * SCALE) as u32;
+    let mut pm = Pixmap::new(w, h)?;
+    let (wf, hf) = (w as f32, h as f32);
+    let (padx, pady) = (6.0_f32, 4.0_f32);
+    let (gw, gh) = (wf - padx * 2.0, hf - pady * 2.0);
+    let id = Transform::identity();
+
+    let mut pb = PathBuilder::new();
+    rounded_rect(&mut pb, padx, pady - 2.0, wf - padx, hf - pady + 2.0, 4.0 * SCALE);
+    if let Some(bg) = pb.finish() {
+        pm.fill_path(&bg, &paint(0, 0, 0, 14), FillRule::Winding, id, None);
+    }
+
+    let xy = |t: i64, p: f64| {
+        let x = padx + gw * (1.0 - (now - t) as f32 / TREND_SPAN as f32);
+        let y = hf - pady - gh * (p.clamp(0.0, 100.0) as f32) / 100.0;
+        (x, y)
+    };
+
+    // 80% 기준선
+    let (_, y80) = xy(now, 80.0);
+    let mut pb = PathBuilder::new();
+    pb.move_to(padx, y80);
+    pb.line_to(wf - padx, y80);
+    if let Some(p) = pb.finish() {
+        pm.stroke_path(&p, &paint(230, 120, 30, 90), &Stroke { width: 1.0, ..Default::default() }, id, None);
+    }
+
+    // 면 채우기 + 선
+    let (r, g, b) = color;
+    let mut line = PathBuilder::new();
+    let mut area = PathBuilder::new();
+    let (x0, _) = xy(pts[0].0, pts[0].1);
+    area.move_to(x0, hf - pady);
+    for (i, &(t, p)) in pts.iter().enumerate() {
+        let (x, y) = xy(t, p);
+        if i == 0 {
+            line.move_to(x, y);
+        } else {
+            line.line_to(x, y);
+        }
+        area.line_to(x, y);
+    }
+    let (xn, _) = xy(pts[pts.len() - 1].0, 0.0);
+    area.line_to(xn, hf - pady);
+    area.close();
+    if let Some(p) = area.finish() {
+        pm.fill_path(&p, &paint(r, g, b, 60), FillRule::Winding, id, None);
+    }
+    if let Some(p) = line.finish() {
+        let s = Stroke { width: 2.0, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
+        pm.stroke_path(&p, &paint(r, g, b, 230), &s, id, None);
+    }
+    pm.encode_png().ok()
+}
