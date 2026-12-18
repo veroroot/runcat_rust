@@ -103,3 +103,10 @@ scripts/bundle.sh  .app 번들 생성
 - macOS에는 프로세스별 GPU 사용량을 얻는 공개 API가 없어, Ollama 항목의 Renderer/Tiler는 시스템 전체 값입니다.
   레이어당 VRAM(`≈`)은 추정치입니다.
 - 온도(IOHIDEventSystem)는 비공개 API라 macOS 업데이트에 따라 동작이 바뀔 수 있습니다.
+
+## 출처
+
+- **원본 프로젝트:** [stchun/runcat_python](https://github.com/stchun/runcat_python)
+  - 이 프로젝트는 위 Python 버전의 기능·구조를 Rust로 옮긴 것입니다.
+  - `assets/frames/*.png`(고양이 애니메이션 프레임)와 `assets/AppIcon.icns`는 원본 저장소에서 가져온 파일입니다.
+- **AI 사용량 API 참고:** [steipete/CodexBar](https://github.com/steipete/CodexBar) — Claude / Codex / Cursor 사용량 엔드포인트와 응답 형식 확인에 참고했습니다.
