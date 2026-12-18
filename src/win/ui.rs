@@ -320,7 +320,6 @@ fn bar(ui: &mut egui::Ui, pct: f64, color: Color32, width: f32) {
 enum Chart<'a> {
     Spark(&'a [f64], f64, Color32),
     Bar(f64, Color32),
-    None,
 }
 
 /// [이름 / 세부]  ...  [값 / 그래프]
@@ -342,7 +341,6 @@ fn metric_row(ui: &mut egui::Ui, title: &str, detail: &str, value: &str, value_c
                         ui.add_space(6.0);
                         bar(ui, p, c, CHART_W);
                     }
-                    Chart::None => {}
                 }
             });
         });
