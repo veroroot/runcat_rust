@@ -696,3 +696,8 @@ pub fn defaults_set_int(key: &str, value: isize) {
         let _: () = msg_send![&*d, setInteger: value, forKey: &*ns_string(key)];
     }
 }
+
+/// 메뉴 항목에 마우스를 올리면 보이는 설명.
+pub fn set_tooltip(item: &AnyObject, text: &str) {
+    let _: () = unsafe { msg_send![item, setToolTip: &*ns_string(text)] };
+}

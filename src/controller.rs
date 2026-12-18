@@ -121,6 +121,12 @@ fn ago(unix: i64) -> String {
 }
 
 const KEY_ALERT_PRESET: &str = "aiAlertPreset";
+
+/// AI 사용량 경고 설명 (메뉴 항목 툴팁)
+const AI_ALERT_HELP: &str = "각 한도(Claude · Codex 5시간 / 주간, Cursor 월 플랜)의 사용률이 고른 기준을 넘으면 알립니다.\n\
+예) 80% · 95%: Claude 5시간 한도가 80%를 넘을 때 1번, 95%를 넘을 때 1번.\n\
+같은 한도에서 같은 기준으로는 다시 알리지 않고, 한도가 리셋되면 처음부터 다시 알립니다.\n\
+95% 이상은 '거의 소진' 알림으로 표시됩니다. 알림을 누르면 해당 서비스 사용량 페이지가 열립니다.";
 const KEY_SYS_ALERTS: &str = "systemAlerts";
 const KEY_CUSTOM_RUNNER: &str = "customRunner";
 
@@ -582,10 +588,24 @@ impl Controller {
 
         // 알림 하위 메뉴: AI 경고 켜기/끄기 + 기준 + 고온 · 배터리
         let (alerts_parent, alerts_menu) = sub("알림", "bell");
-        action(&iv.ai_alerts_item, "AI 사용량 경고", sel!(toggleAiAlerts:), 0);
+        action(&iv.ai_alerts_item, "AI 사용량 경고 (한도 사용률이 기준 이상일 때)", sel!(toggleAiAlerts:), 0);
+        appkit::set_tooltip(&iv.ai_alerts_item, AI_ALERT_HELP);
         appkit::menu_add(&alerts_menu, &iv.ai_alerts_item);
+        // 설명 줄 (선택 불가, 회색)
+        for line in [
+            "    대상: Claude · Codex 의 5시간 / 주간 한도, Cursor 의 월 플랜 한도",
+            "    한도마다 기준을 처음 넘을 때 1번 알림 · 한도가 리셋되면 다시 알림",
+        ] {
+            let info = appkit::new_info_item();
+            appkit::set_attributed_title(
+                &info,
+                &appkit::attributed(&[(line, None)], &iv.styles.sub.font, &iv.styles.sub.color),
+            );
+            appkit::menu_add(&alerts_menu, &info);
+        }
         for (i, (item, (title, _))) in iv.preset_items.iter().zip(notify::ALERT_PRESETS).enumerate() {
-            action(item, &format!("    기준 {title}"), sel!(selectAlertPreset:), i as isize);
+            action(item, &format!("    {title} 에서 알림"), sel!(selectAlertPreset:), i as isize);
+            appkit::set_tooltip(item, AI_ALERT_HELP);
             appkit::menu_add(&alerts_menu, item);
         }
         appkit::menu_add(&alerts_menu, &appkit::separator());
