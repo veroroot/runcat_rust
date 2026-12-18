@@ -17,6 +17,8 @@ mod ffi;
 mod format;
 mod graph;
 mod metrics;
+mod notify;
+mod runner;
 mod state;
 
 use std::fs::{File, OpenOptions};
@@ -64,6 +66,8 @@ fn main() {
         lock => lock,
     };
     let shared = Arc::new(state::Shared::default());
+    // AI 스레드가 첫 조회 결과를 내기 전에 경고 알림 설정을 반영해 둔다.
+    shared.ai_alerts.store(controller::ai_alerts_enabled(), std::sync::atomic::Ordering::Relaxed);
 
     {
         let shared = shared.clone();

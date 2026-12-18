@@ -84,6 +84,7 @@ pub struct OllamaProc {
 pub struct History {
     pub cpu: VecDeque<f64>,
     pub gpu: VecDeque<f64>,
+    pub mem: VecDeque<f64>,
 }
 
 impl Default for History {
@@ -91,13 +92,14 @@ impl Default for History {
         Self {
             cpu: VecDeque::from(vec![0.0; HISTORY_LEN]),
             gpu: VecDeque::from(vec![0.0; HISTORY_LEN]),
+            mem: VecDeque::from(vec![0.0; HISTORY_LEN]),
         }
     }
 }
 
 impl History {
-    pub fn push(&mut self, cpu: f64, gpu: f64) {
-        for (q, v) in [(&mut self.cpu, cpu), (&mut self.gpu, gpu)] {
+    pub fn push(&mut self, cpu: f64, gpu: f64, mem: f64) {
+        for (q, v) in [(&mut self.cpu, cpu), (&mut self.gpu, gpu), (&mut self.mem, mem)] {
             if q.len() >= HISTORY_LEN {
                 q.pop_front();
             }
@@ -195,6 +197,8 @@ pub struct Shared {
     pub collector: Signal,
     /// AI 사용량 조회 스레드 깨우기
     pub ai: Signal,
+    /// 설정: AI 사용량 경고 알림 (메인 스레드가 설정, AI 스레드가 읽음)
+    pub ai_alerts: AtomicBool,
 }
 
 impl Shared {

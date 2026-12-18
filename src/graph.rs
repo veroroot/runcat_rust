@@ -12,6 +12,7 @@ const SCALE: f32 = 2.0;
 
 pub const CPU_COLOR: (u8, u8, u8) = (59, 153, 252); // 파랑
 pub const GPU_COLOR: (u8, u8, u8) = (50, 215, 115); // 초록
+pub const MEM_COLOR: (u8, u8, u8) = (191, 90, 242); // 보라
 
 fn paint(r: u8, g: u8, b: u8, a: u8) -> Paint<'static> {
     let mut p = Paint::default();
@@ -82,7 +83,8 @@ pub fn render_png(history: &History) -> Option<Vec<u8>> {
             pm.stroke_path(&p, &paint(r, g, b, 220), &line, id, None);
         }
     };
-    // GPU 를 먼저, CPU 를 위에 그린다.
+    // 메모리 → GPU → CPU 순으로 그려 CPU 가 맨 위에 오게 한다.
+    draw(&history.mem, MEM_COLOR);
     draw(&history.gpu, GPU_COLOR);
     draw(&history.cpu, CPU_COLOR);
 

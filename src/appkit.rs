@@ -370,3 +370,279 @@ pub fn open_login_items_settings() {
         let _: () = unsafe { msg_send![cls, openSystemSettingsLoginItems] };
     }
 }
+
+// ── 기하 타입 / CoreGraphics ──────────────────────────────────────────
+
+/// CGPoint
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+unsafe impl Encode for Point {
+    const ENCODING: Encoding = Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]);
+}
+unsafe impl RefEncode for Point {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Self::ENCODING);
+}
+
+/// CGRect
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Rect {
+    pub origin: Point,
+    pub size: Size,
+}
+
+unsafe impl Encode for Rect {
+    const ENCODING: Encoding = Encoding::Struct("CGRect", &[Point::ENCODING, Size::ENCODING]);
+}
+unsafe impl RefEncode for Rect {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Self::ENCODING);
+}
+
+/// 불투명 CGColor (CGColorRef = *const CGColor)
+#[repr(C)]
+pub struct CGColor {
+    _private: [u8; 0],
+}
+
+unsafe impl RefEncode for CGColor {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGColor", &[]));
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGColorCreateSRGB(r: f64, g: f64, b: f64, a: f64) -> *const CGColor;
+    fn CGColorRelease(color: *const CGColor);
+}
+
+#[link(name = "QuartzCore", kind = "framework")]
+extern "C" {
+    fn CACurrentMediaTime() -> f64;
+}
+
+/// 소유권을 가진 CGColor.
+pub struct OwnedCGColor(*const CGColor);
+
+impl OwnedCGColor {
+    pub fn srgb(r: f64, g: f64, b: f64, a: f64) -> Self {
+        Self(unsafe { CGColorCreateSRGB(r, g, b, a) })
+    }
+}
+
+impl Drop for OwnedCGColor {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { CGColorRelease(self.0) }
+        }
+    }
+}
+
+// ── Core Animation ────────────────────────────────────────────────────
+
+pub fn ca_layer() -> Id {
+    unsafe { msg_send![class!(CALayer), layer] }
+}
+
+/// 암묵적 애니메이션 없이 레이어 속성을 바꾼다.
+pub fn ca_without_actions(f: impl FnOnce()) {
+    unsafe {
+        let _: () = msg_send![class!(CATransaction), begin];
+        let _: () = msg_send![class!(CATransaction), setDisableActions: true];
+    }
+    f();
+    unsafe {
+        let _: () = msg_send![class!(CATransaction), commit];
+    }
+}
+
+pub fn layer_set_frame(layer: &AnyObject, frame: Rect) {
+    let _: () = unsafe { msg_send![layer, setFrame: frame] };
+}
+
+pub fn layer_set_background(layer: &AnyObject, color: &OwnedCGColor) {
+    let _: () = unsafe { msg_send![layer, setBackgroundColor: color.0] };
+}
+
+pub fn layer_set_contents_scale(layer: &AnyObject, scale: f64) {
+    let _: () = unsafe { msg_send![layer, setContentsScale: scale] };
+}
+
+pub fn layer_set_mask(layer: &AnyObject, mask: &AnyObject) {
+    let _: () = unsafe { msg_send![layer, setMask: mask] };
+}
+
+pub fn layer_add_sublayer(parent: &AnyObject, child: &AnyObject) {
+    let _: () = unsafe { msg_send![parent, addSublayer: child] };
+}
+
+pub fn layer_remove_from_superlayer(layer: &AnyObject) {
+    let _: () = unsafe { msg_send![layer, removeFromSuperlayer] };
+}
+
+pub fn layer_remove_all_animations(layer: &AnyObject) {
+    let _: () = unsafe { msg_send![layer, removeAllAnimations] };
+}
+
+/// 이미지들을 일정 간격으로 번갈아 보여주는 무한 반복 키프레임 애니메이션을 붙인다.
+pub fn layer_add_frame_animation(layer: &AnyObject, images: &[Id], duration: f64) {
+    unsafe {
+        let values: Id = msg_send![class!(NSMutableArray), array];
+        for img in images {
+            let _: () = msg_send![&*values, addObject: &**img];
+        }
+        let anim: Id = msg_send![class!(CAKeyframeAnimation), animationWithKeyPath: &*ns_string("contents")];
+        let _: () = msg_send![&*anim, setValues: &*values];
+        let _: () = msg_send![&*anim, setCalculationMode: &*ns_string("discrete")];
+        let _: () = msg_send![&*anim, setDuration: duration];
+        let _: () = msg_send![&*anim, setRepeatCount: f32::INFINITY];
+        let _: () = msg_send![&*anim, setRemovedOnCompletion: false];
+        let _: () = msg_send![layer, addAnimation: &*anim, forKey: &*ns_string("running")];
+    }
+}
+
+/// 진행 중인 애니메이션을 끊김 없이 다른 속도로 (0 이면 정지).
+pub fn layer_set_speed(layer: &AnyObject, speed: f32) {
+    unsafe {
+        let now = CACurrentMediaTime();
+        let local: f64 = msg_send![layer, convertTime: now, fromLayer: None::<&AnyObject>];
+        let _: () = msg_send![layer, setTimeOffset: local];
+        let _: () = msg_send![layer, setBeginTime: now];
+        let _: () = msg_send![layer, setSpeed: speed];
+    }
+}
+
+// ── NSView / NSScreen / 외형 ───────────────────────────────────────────
+
+pub fn view_layer(view: &AnyObject) -> Option<Id> {
+    unsafe {
+        let _: () = msg_send![view, setWantsLayer: true];
+        msg_send![view, layer]
+    }
+}
+
+pub fn view_bounds(view: &AnyObject) -> Rect {
+    unsafe { msg_send![view, bounds] }
+}
+
+/// 이 뷰(메뉴 막대)가 어두운 외형인지.
+pub fn is_dark_appearance(view: &AnyObject) -> bool {
+    unsafe {
+        let appearance: Option<Id> = msg_send![view, effectiveAppearance];
+        let Some(appearance) = appearance else { return false };
+        let names: Id = msg_send![class!(NSMutableArray), array];
+        let aqua = ns_string("NSAppearanceNameAqua");
+        let dark = ns_string("NSAppearanceNameDarkAqua");
+        let _: () = msg_send![&*names, addObject: &*aqua];
+        let _: () = msg_send![&*names, addObject: &*dark];
+        let best: Option<Retained<NSString>> = msg_send![&*appearance, bestMatchFromAppearancesWithNames: &*names];
+        best.is_some_and(|b| b.to_string() == "NSAppearanceNameDarkAqua")
+    }
+}
+
+pub fn screen_count() -> usize {
+    unsafe {
+        let screens: Option<Id> = msg_send![class!(NSScreen), screens];
+        match screens {
+            Some(s) => msg_send![&*s, count],
+            None => 1,
+        }
+    }
+}
+
+/// 내용 없는(투명) 이미지. 상태 항목의 폭을 확보하는 데 쓴다.
+pub fn blank_image(size: Size) -> Id {
+    unsafe {
+        let alloc: Allocated<AnyObject> = msg_send![class!(NSImage), alloc];
+        let img: Id = msg_send![alloc, initWithSize: size];
+        let _: () = msg_send![&*img, setTemplate: true];
+        img
+    }
+}
+
+pub fn image_size(img: &AnyObject) -> Size {
+    unsafe { msg_send![img, size] }
+}
+
+/// SF Symbol 이미지 (없는 심볼이면 None — 구버전 macOS).
+pub fn symbol(name: &str) -> Option<Id> {
+    unsafe {
+        let img: Option<Id> = msg_send![
+            class!(NSImage),
+            imageWithSystemSymbolName: &*ns_string(name),
+            accessibilityDescription: None::<&AnyObject>
+        ];
+        if let Some(img) = &img {
+            let _: () = msg_send![&**img, setTemplate: true];
+        }
+        img
+    }
+}
+
+/// 메뉴 항목 아이콘 설정/제거.
+pub fn set_item_image(item: &AnyObject, image: Option<&AnyObject>) {
+    let _: () = unsafe { msg_send![item, setImage: image] };
+}
+
+pub fn set_submenu(item: &AnyObject, submenu: &AnyObject) {
+    let _: () = unsafe { msg_send![item, setSubmenu: submenu] };
+}
+
+pub fn remove_status_item(item: &AnyObject) {
+    unsafe {
+        let bar: Id = msg_send![class!(NSStatusBar), systemStatusBar];
+        let _: () = msg_send![&*bar, removeStatusItem: item];
+    }
+}
+
+/// 상태 항목 버튼에 글자 표시 (메뉴 막대 지표).
+pub fn set_button_attributed_title(button: &AnyObject, title: &AnyObject) {
+    let _: () = unsafe { msg_send![button, setAttributedTitle: title] };
+}
+
+pub fn monospaced_digit_font(size: f64, bold: bool) -> Id {
+    let weight = if bold { 0.4f64 } else { 0.0f64 };
+    unsafe { msg_send![class!(NSFont), monospacedDigitSystemFontOfSize: size, weight: weight] }
+}
+
+/// NSNotificationCenter.defaultCenter 구독.
+pub fn observe_default_center(target: &AnyObject, selector: Sel, name: &str) {
+    unsafe {
+        let nc: Id = msg_send![class!(NSNotificationCenter), defaultCenter];
+        let _: () = msg_send![
+            &*nc,
+            addObserver: target,
+            selector: selector,
+            name: &*ns_string(name),
+            object: None::<&AnyObject>
+        ];
+    }
+}
+
+// ── NSUserDefaults (설정 저장) ─────────────────────────────────────────
+
+fn user_defaults() -> Id {
+    unsafe { msg_send![class!(NSUserDefaults), standardUserDefaults] }
+}
+
+pub fn defaults_bool(key: &str, default: bool) -> bool {
+    unsafe {
+        let d = user_defaults();
+        let k = ns_string(key);
+        let obj: Option<Id> = msg_send![&*d, objectForKey: &*k];
+        if obj.is_none() {
+            return default;
+        }
+        msg_send![&*d, boolForKey: &*k]
+    }
+}
+
+pub fn defaults_set_bool(key: &str, value: bool) {
+    unsafe {
+        let d = user_defaults();
+        let _: () = msg_send![&*d, setBool: value, forKey: &*ns_string(key)];
+    }
+}

@@ -31,7 +31,7 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
 | Codex | Codex CLI (`codex login`, ChatGPT 계정) | 5시간 · 주간 한도 사용률, 리셋까지 남은 시간, 크레딧 |
 | Cursor | Cursor 앱 로그인 | 이번 결제 주기 플랜 사용률, 사용 금액 / 한도, On-demand 사용액 |
 
-- 5분마다 조회하고, 메뉴를 열었을 때 마지막 조회가 1분 이상 지났으면 즉시 다시 조회합니다. 화면이 꺼져 있으면 조회하지 않습니다.
+- 5분마다 조회하고, 메뉴를 열었을 때 마지막 조회가 2분 이상 지났으면 즉시 다시 조회합니다. 화면이 꺼져 있으면 조회하지 않습니다.
 - 각 앱이 저장해 둔 로그인 토큰을 **읽기만** 하고 갱신하지 않습니다(갱신하면 원래 앱의 로그인이 끊길 수 있음).
   "토큰 만료"가 보이면 해당 앱(`claude`, `codex`, Cursor)을 한 번 실행하면 됩니다.
 - **Claude 첫 실행 시 macOS가 Keychain 접근 허용을 묻습니다** (`security`가 "Claude Code-credentials"에 접근).
@@ -39,6 +39,15 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
 - 토큰은 각 서비스의 공식 도메인(api.anthropic.com, chatgpt.com, cursor.com)으로만 전송되며 저장·기록하지 않습니다.
 - 세 API 모두 공개 문서가 없는 내부 엔드포인트라 서비스 쪽 변경으로 동작이 멈출 수 있습니다.
 - OpenAI **API 키**(종량제) 사용량은 조직 관리자 키가 필요해 지원하지 않습니다.
+
+#### 사용량 경고 알림
+
+한도 막대(예: Claude 5h, Codex 주간, Cursor 플랜)가 **80%**, **95%** 를 넘으면 macOS 알림을 보냅니다.
+
+- 같은 한도 창에서는 기준마다 한 번만 알리고, 한도가 리셋되면 다시 알립니다.
+- RunCat 을 켤 때 이미 80% 를 넘어 있으면 그 시점에 한 번 알립니다.
+- 첫 알림 때 macOS가 알림 허용을 묻습니다. 끄려면 메뉴 → **설정** → **AI 사용량 경고 알림** 체크 해제.
+- `/Applications/RunCat.app` 으로 실행하면 앱 이름(RunCat)으로, `cargo run` 으로 실행하면 `osascript`(스크립트 편집기) 알림으로 표시됩니다.
 
 색상 경고(70% 주황 / 85% 빨강, 온도 70/85°C, 배터리 20/10%, 충전 중 80% 이상 초록), 메뉴 닫힘 시 최소 수집,
 화면 꺼짐 시 절전 주기(애니메이션 5초 / 수집 15초), 배터리 사용 시 수집 주기 2초 등 전력 최적화도 그대로 옮겼습니다.
@@ -82,9 +91,28 @@ open /Applications/RunCat.app                # 실행
 고양이 아이콘을 클릭하면 CPU·GPU·메모리·디스크·배터리·네트워크, Top 프로세스, AI 서비스 사용량, Ollama 상태가 표시됩니다.
 메뉴가 열려 있는 동안 1초마다 갱신됩니다. 고양이는 CPU/GPU 부하가 높을수록 빨리 달립니다.
 
+메뉴 구성 (RunCatNeo 대시보드를 참고해 정리):
+
+- 항목마다 SF Symbol 아이콘 (CPU · GPU · 팬 · 메모리 · 디스크 · 네트워크 · AI 서비스 …)
+- 그래프에 CPU · GPU 와 함께 **메모리** 사용률 선(보라) 추가
+- **설정** 하위 메뉴: AI 사용량 경고 알림 / 메뉴 막대에 CPU · 메모리 % 표시 / 로그인 시 자동 실행
+
+**메뉴 막대 지표**: 설정 → **메뉴 막대에 CPU · 메모리 % 표시**를 켜면 고양이 옆에 `CPU 23%  MEM 61%` 가 표시됩니다
+(2초마다 갱신, 70% 주황 / 85% 빨강). 기본은 꺼져 있습니다.
+
+**저전력 애니메이션**: 모니터가 하나일 때는 매 프레임 아이콘 이미지를 바꾸는 대신 Core Animation 레이어로
+고양이를 달리게 합니다 (메인 스레드는 1초에 한 번 속도만 조정). 메뉴 막대가 여러 화면에 보이는
+다중 모니터에서는 자동으로 기존 방식(이미지 교체)으로 바뀝니다. 고양이가 이상하게 보이면 기존 방식으로 고정할 수 있습니다:
+
+```sh
+defaults write local.runcat.rust legacyIconAnimation -bool true   # 기존 방식 고정
+defaults delete local.runcat.rust legacyIconAnimation             # 되돌리기
+# 적용: RunCat 재시작
+```
+
 ### 3. 로그인 시 자동 실행
 
-1. 메뉴에서 **로그인 시 자동 실행**을 체크합니다 (macOS 13 이상).
+1. 메뉴 → **설정** → **로그인 시 자동 실행**을 체크합니다 (macOS 13 이상).
 2. macOS가 허용을 요구하면 시스템 설정 → 일반 → 로그인 항목이 자동으로 열립니다. 거기서 RunCat을 켜 주세요.
 
 - `/Applications`에 설치한 `RunCat.app`으로 실행했을 때만 사용할 수 있습니다 (`cargo run`으로 실행하면 비활성화).
@@ -123,7 +151,9 @@ src/
   collector.rs     백그라운드 수집 루프 (원본 _stats_loop)
   controller.rs    메뉴바 아이콘·메뉴·타이머 (원본 MonitorApp), objc2 define_class
   appkit.rs        AppKit 호출을 모아 둔 얇은 래퍼 (msg_send!)
-  graph.rs         CPU/GPU 스파크라인 PNG 렌더링 (tiny-skia)
+  runner.rs        고양이 애니메이션 (Core Animation 레이어 / 이미지 교체)
+  notify.rs        AI 사용량 경고 알림 (UserNotifications / osascript)
+  graph.rs         CPU/GPU/메모리 스파크라인 PNG 렌더링 (tiny-skia)
   format.rs        막대/숫자 포맷, 애니메이션 간격
   ffi.rs           CoreFoundation / IOKit FFI 선언과 헬퍼
   ai/              Claude / Codex / Cursor 사용량 조회 스레드
@@ -157,4 +187,6 @@ scripts/bundle.sh  .app 번들 생성
 - **원본 프로젝트:** [stchun/runcat_python](https://github.com/stchun/runcat_python)
   - 이 프로젝트는 위 Python 버전의 기능·구조를 Rust로 옮긴 것입니다.
   - `assets/frames/*.png`(고양이 애니메이션 프레임)와 `assets/AppIcon.icns`는 원본 저장소에서 가져온 파일입니다.
+- **UI 참고:** [runcat-dev/RunCatNeo](https://github.com/runcat-dev/RunCatNeo) (Apache-2.0) — 항목별 아이콘 구성,
+  메뉴 막대 지표 표시, 레이어 기반 애니메이션 아이디어를 참고했습니다. 코드·이미지는 가져오지 않았습니다.
 - **AI 사용량 API 참고:** [steipete/CodexBar](https://github.com/steipete/CodexBar) — Claude / Codex / Cursor 사용량 엔드포인트와 응답 형식 확인에 참고했습니다.

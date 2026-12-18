@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 # 작성 시점(2026-12) 최신 버전. 0.x 크레이트는 마이너 버전이 바뀌면 API 가 깨지므로 범위를 고정한다.
 objc2 = "0.6.5"
+block2 = "0.6.2"
 objc2-foundation = { version = "0.3.2", features = ["NSString", "NSData", "NSRange"] }
 sysinfo = { version = "0.33.1", default-features = false, features = ["system"] }
 tiny-skia = "0.11.4"

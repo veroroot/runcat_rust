@@ -18,6 +18,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::notify::{self, AlertTracker};
 use crate::state::{AiStatus, ProviderUsage, Shared};
 
 /// 메뉴 표시 순서. `State::ai` 의 인덱스와 같다.
@@ -129,6 +130,7 @@ pub fn run(shared: Arc<Shared>) {
         .into_iter()
         .map(|provider| Slot { provider, next_at: now, last_attempt: None, blocked_until: None })
         .collect();
+    let mut alerts = AlertTracker::default();
 
     loop {
         let menu_open = shared.lock().menu_open;
@@ -146,9 +148,18 @@ pub fn run(shared: Arc<Shared>) {
 
                 let mut s = shared.lock();
                 let (status, next, block) = merge(&s.ai[i], result);
+                // 새로 받은 값으로만 경고 판단 (이전 값 유지 중이면 stale 이라 건너뜀)
+                let pending = match &status {
+                    AiStatus::Ok(u) => alerts.check(PROVIDERS[i], u),
+                    _ => Vec::new(),
+                };
                 s.ai[i] = status;
                 s.needs_update = true;
                 drop(s);
+
+                if shared.ai_alerts.load(Ordering::Relaxed) {
+                    pending.iter().for_each(notify::send);
+                }
 
                 slot.next_at = Instant::now() + next;
                 slot.blocked_until = block.map(|b| Instant::now() + b);

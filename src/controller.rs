@@ -6,6 +6,7 @@
 //! - NSMenuDelegate 로 우리 메뉴의 열림/닫힘만 감지.
 
 use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -18,9 +19,19 @@ use crate::appkit::{self, Id, Size};
 use crate::format::{animation_interval, bar, label, rate, thousands, truncate_pad};
 use crate::ai::{self, time::reset_in};
 use crate::graph;
+use crate::notify;
+use crate::runner::{Mode, Runner};
 use crate::state::{AiStatus, Shared, State};
 
 const SCREEN_OFF_ANIMATION_INTERVAL: f64 = 5.0;
+/// 레이어 모드에서 속도·색을 맞추는 주기 (애니메이션 자체는 Core Animation 이 돌림)
+const LAYER_TICK: f64 = 1.0;
+/// 메뉴 막대 지표 글자 갱신 최소 간격
+const METRICS_BAR_INTERVAL: Duration = Duration::from_secs(2);
+
+const KEY_AI_ALERTS: &str = "aiUsageAlerts";
+const KEY_METRICS_BAR: &str = "menuBarMetrics";
+const KEY_LEGACY_ANIMATION: &str = "legacyIconAnimation";
 const ICON_HEIGHT: f64 = 16.0;
 const TOP_ROWS: usize = 3;
 /// AI 서비스당 메뉴 줄 수: 제목 1 + 한도 막대 최대 4 + 메모 최대 2
@@ -34,6 +45,11 @@ const FRAME_PNGS: [&[u8]; 5] = [
     include_bytes!("../assets/frames/frame_3.png"),
     include_bytes!("../assets/frames/frame_4.png"),
 ];
+
+/// 저장된 "AI 사용량 경고 알림" 설정 (기본: 켬).
+pub fn ai_alerts_enabled() -> bool {
+    appkit::defaults_bool(KEY_AI_ALERTS, true)
+}
 
 /// 콜백에서 패닉이 Objective-C 경계를 넘지 않도록 막는다 (원본 `_safe_callback`).
 fn guard(f: impl FnOnce()) {
@@ -90,6 +106,9 @@ struct Styles {
     good: Id,
     cpu: Id,
     gpu: Id,
+    mem: Id,
+    /// 메뉴 막대 지표 글꼴 (숫자 고정폭)
+    metrics_font: Id,
 }
 
 impl Styles {
@@ -108,6 +127,8 @@ impl Styles {
             good: appkit::rgb(0.1, 0.75, 0.2),
             cpu: appkit::rgb8(graph::CPU_COLOR),
             gpu: appkit::rgb8(graph::GPU_COLOR),
+            mem: appkit::rgb8(graph::MEM_COLOR),
+            metrics_font: appkit::monospaced_digit_font(12.0, false),
         }
     }
 
@@ -204,7 +225,7 @@ impl Items {
     }
 
     /// 원본과 같은 순서로 메뉴 구성 (그래프는 맨 위).
-    fn build_menu(&self, menu: &AnyObject, login_item: &Id, quit: &Id) {
+    fn build_menu(&self, menu: &AnyObject, settings: &Id, quit: &Id) {
         let sep = appkit::separator;
         let add = |i: &Id| appkit::menu_add(menu, i);
         add(&self.legend);
@@ -242,8 +263,32 @@ impl Items {
         add(&self.ol_gpu);
         add(&self.ol_cpu);
         add(&sep());
-        add(login_item);
+        add(settings);
         add(quit);
+    }
+}
+
+impl Items {
+    /// 항목별 SF Symbol 아이콘 (RunCatNeo 대시보드처럼 항목을 한눈에 구분).
+    /// 구버전 macOS 에 없는 심볼은 다음 후보로, 모두 없으면 아이콘 없이 둔다.
+    fn set_icons(&self) {
+        let icon = |item: &Id, names: &[&str]| {
+            let img = names.iter().find_map(|n| appkit::symbol(n));
+            appkit::set_item_image(item, img.as_deref());
+        };
+        icon(&self.legend, &["chart.xyaxis.line", "waveform.path.ecg"]);
+        icon(&self.cpu, &["cpu"]);
+        icon(&self.gpu, &["square.stack.3d.up"]);
+        icon(&self.fan, &["fanblades", "wind"]);
+        icon(&self.mem, &["memorychip"]);
+        icon(&self.top_cpu_hdr, &["flame"]);
+        icon(&self.top_mem_hdr, &["list.bullet"]);
+        icon(&self.disk, &["internaldrive"]);
+        icon(&self.net, &["network"]);
+        icon(&self.ol_model, &["brain", "cpu"]);
+        for rows in &self.ai {
+            icon(&rows.title, &["sparkles"]);
+        }
     }
 }
 
@@ -252,16 +297,21 @@ impl Items {
 pub struct Ivars {
     shared: Arc<Shared>,
     status_item: Id,
-    button: Option<Id>,
     menu: Id,
-    frames: Vec<Id>,
-    frame_idx: Cell<usize>,
+    /// 고양이 애니메이션 (상태 항목 버튼이 없으면 None)
+    runner: Option<Runner>,
     anim_interval: Cell<f64>,
     anim_timer: RefCell<Option<Id>>,
     refresh_timer: RefCell<Option<Id>>,
     login_item: Id,
     /// 마지막 등록/해제 시도가 실패했으면 안내 문구
     login_item_error: Cell<Option<&'static str>>,
+    /// 설정 하위 메뉴 항목
+    ai_alerts_item: Id,
+    metrics_bar_item: Id,
+    /// 메뉴 막대 지표(CPU·메모리 %)용 두 번째 상태 항목
+    metrics_status: RefCell<Option<(Id, Id)>>,
+    metrics_updated: Cell<Option<Instant>>,
     items: Items,
     styles: Styles,
 }
@@ -285,6 +335,21 @@ define_class!(
         #[unsafe(method(refreshMenu:))]
         fn on_refresh(&self, _timer: &AnyObject) {
             guard(|| self.refresh_menu());
+        }
+
+        #[unsafe(method(screenParametersChanged:))]
+        fn on_screen_parameters_changed(&self, _n: &AnyObject) {
+            guard(|| self.apply_runner_mode());
+        }
+
+        #[unsafe(method(toggleAiAlerts:))]
+        fn on_toggle_ai_alerts(&self, _sender: &AnyObject) {
+            guard(|| self.toggle_ai_alerts());
+        }
+
+        #[unsafe(method(toggleMetricsBar:))]
+        fn on_toggle_metrics_bar(&self, _sender: &AnyObject) {
+            guard(|| self.toggle_metrics_bar());
         }
 
         #[unsafe(method(toggleLoginItem:))]
@@ -329,18 +394,22 @@ impl Controller {
         let status_item = appkit::new_status_item();
         let button = appkit::status_item_button(&status_item);
 
+        let runner = button.map(|b| Runner::new(b, frames));
+
         let ivars = Ivars {
             shared,
             status_item,
-            button,
             menu: appkit::new_menu(),
-            frames,
-            frame_idx: Cell::new(0),
+            runner,
             anim_interval: Cell::new(0.5),
             anim_timer: RefCell::new(None),
             refresh_timer: RefCell::new(None),
             login_item: appkit::new_info_item(),
             login_item_error: Cell::new(None),
+            ai_alerts_item: appkit::new_info_item(),
+            metrics_bar_item: appkit::new_info_item(),
+            metrics_status: RefCell::new(None),
+            metrics_updated: Cell::new(None),
             items: Items::new(),
             styles: Styles::new(),
         };
@@ -360,21 +429,57 @@ impl Controller {
 
     fn setup(&self) {
         let iv = self.ivars();
-        let quit = appkit::new_action_item("Quit", sel!(quit:), "q", self.target());
+        let quit = appkit::new_action_item("종료", sel!(quit:), "q", self.target());
+        appkit::set_item_image(&quit, appkit::symbol("power").as_deref());
+
+        // 설정 하위 메뉴
+        let settings = appkit::new_info_item();
+        appkit::set_title(&settings, "설정");
+        appkit::set_enabled(&settings, true);
+        appkit::set_item_image(&settings, appkit::symbol("gearshape").as_deref());
+        let submenu = appkit::new_menu();
+        appkit::set_action(&iv.ai_alerts_item, sel!(toggleAiAlerts:), self.target());
+        appkit::set_title(&iv.ai_alerts_item, "AI 사용량 경고 알림 (80% · 95%)");
+        appkit::set_item_image(&iv.ai_alerts_item, appkit::symbol("bell").as_deref());
+        appkit::set_action(&iv.metrics_bar_item, sel!(toggleMetricsBar:), self.target());
+        appkit::set_title(&iv.metrics_bar_item, "메뉴 막대에 CPU · 메모리 % 표시");
+        appkit::set_item_image(&iv.metrics_bar_item, appkit::symbol("menubar.rectangle").as_deref());
         appkit::set_action(&iv.login_item, sel!(toggleLoginItem:), self.target());
-        iv.items.build_menu(&iv.menu, &iv.login_item, &quit);
+        appkit::set_item_image(&iv.login_item, appkit::symbol("arrow.right.circle").as_deref());
+        for item in [&iv.ai_alerts_item, &iv.metrics_bar_item] {
+            appkit::set_enabled(item, true);
+        }
+        for item in [&iv.ai_alerts_item, &iv.metrics_bar_item, &iv.login_item] {
+            appkit::menu_add(&submenu, item);
+        }
+        appkit::set_submenu(&settings, &submenu);
+
+        iv.items.build_menu(&iv.menu, &settings, &quit);
+        iv.items.set_icons();
         self.refresh_login_item();
         appkit::menu_set_delegate(&iv.menu, self.target());
         appkit::status_item_set_menu(&iv.status_item, &iv.menu);
 
-        if let (Some(button), Some(first)) = (&iv.button, iv.frames.first()) {
-            appkit::set_image(button, first);
+        // 저장된 설정 적용
+        let ai_alerts = self.shared().ai_alerts.load(Ordering::Relaxed);
+        appkit::set_checked(&iv.ai_alerts_item, ai_alerts);
+        notify::init(appkit::running_from_app_bundle());
+        let metrics_bar = appkit::defaults_bool(KEY_METRICS_BAR, false);
+        appkit::set_checked(&iv.metrics_bar_item, metrics_bar);
+        if metrics_bar {
+            self.show_metrics_bar(true);
         }
 
         // 그래프 범례
         let st = &iv.styles;
         let legend = appkit::attributed(
-            &[("  ● CPU", Some(&*st.cpu)), ("     ", None), ("● GPU", Some(&*st.gpu))],
+            &[
+                ("  ● CPU", Some(&*st.cpu)),
+                ("     ", None),
+                ("● GPU", Some(&*st.gpu)),
+                ("     ", None),
+                ("● MEM", Some(&*st.mem)),
+            ],
             &st.legend,
             &st.sub.color,
         );
@@ -391,8 +496,85 @@ impl Controller {
         ] {
             appkit::observe_workspace(self.target(), sel, name);
         }
+        // 모니터 연결/해제 → 애니메이션 방식 재선택
+        appkit::observe_default_center(
+            self.target(),
+            sel!(screenParametersChanged:),
+            "NSApplicationDidChangeScreenParametersNotification",
+        );
 
+        self.apply_runner_mode();
+    }
+
+    /// 화면이 하나면 레이어 애니메이션(저전력), 여럿이면 이미지 교체 방식.
+    fn apply_runner_mode(&self) {
+        if let Some(runner) = &self.ivars().runner {
+            // 문제가 있으면 `defaults write local.runcat.rust legacyIconAnimation -bool true` 로 기존 방식 고정
+            let legacy = appkit::defaults_bool(KEY_LEGACY_ANIMATION, false);
+            runner.set_mode(if legacy || appkit::screen_count() > 1 { Mode::Image } else { Mode::Layer });
+        }
         self.schedule_animation(0.1);
+    }
+
+    fn toggle_ai_alerts(&self) {
+        let iv = self.ivars();
+        let on = !self.shared().ai_alerts.load(Ordering::Relaxed);
+        self.shared().ai_alerts.store(on, Ordering::Relaxed);
+        appkit::defaults_set_bool(KEY_AI_ALERTS, on);
+        appkit::set_checked(&iv.ai_alerts_item, on);
+    }
+
+    fn toggle_metrics_bar(&self) {
+        let on = self.ivars().metrics_status.borrow().is_none();
+        appkit::defaults_set_bool(KEY_METRICS_BAR, on);
+        appkit::set_checked(&self.ivars().metrics_bar_item, on);
+        self.show_metrics_bar(on);
+    }
+
+    fn show_metrics_bar(&self, on: bool) {
+        let iv = self.ivars();
+        let mut slot = iv.metrics_status.borrow_mut();
+        match (on, slot.is_some()) {
+            (true, false) => {
+                let item = appkit::new_status_item();
+                if let Some(button) = appkit::status_item_button(&item) {
+                    *slot = Some((item, button));
+                }
+            }
+            (false, true) => {
+                if let Some((item, _)) = slot.take() {
+                    appkit::remove_status_item(&item);
+                }
+            }
+            _ => {}
+        }
+        drop(slot);
+        iv.metrics_updated.set(None);
+        self.update_metrics_bar();
+    }
+
+    /// 메뉴 막대 지표: "CPU 23%  MEM 61%" (85% 이상은 빨강, 70% 이상은 주황).
+    fn update_metrics_bar(&self) {
+        let iv = self.ivars();
+        let slot = iv.metrics_status.borrow();
+        let Some((_, button)) = slot.as_ref() else { return };
+        if iv.metrics_updated.get().is_some_and(|t| t.elapsed() < METRICS_BAR_INTERVAL) {
+            return;
+        }
+        iv.metrics_updated.set(Some(Instant::now()));
+        let (cpu, mem) = {
+            let s = self.shared().lock();
+            (s.cpu, s.mem)
+        };
+        let st = &iv.styles;
+        let cpu_s = format!("{cpu:.0}%");
+        let mem_s = format!("{mem:.0}%");
+        let astr = appkit::attributed(
+            &[("CPU ", None), (cpu_s.as_str(), st.tone(usage(cpu))), ("  MEM ", None), (mem_s.as_str(), st.tone(usage(mem)))],
+            &st.metrics_font,
+            &st.title.color,
+        );
+        appkit::set_button_attributed_title(button, &astr);
     }
 
     fn screen_on(&self) {
@@ -421,22 +603,37 @@ impl Controller {
             let s = self.shared().lock();
             (s.menu_open, s.cpu, s.gpu.device as f64, s.bat.as_ref().map_or(true, |b| b.plugged))
         };
+        let screen_off = self.shared().screen_off.load(Ordering::Relaxed);
+        let load = cpu.max(gpu);
+        // 배터리 사용 중 + 저부하면 1.5배 느리게
+        let interval = animation_interval(load) * if !plugged && load < 20.0 { 1.5 } else { 1.0 };
 
-        let next = if menu_open {
-            iv.anim_interval.get()
-        } else if self.shared().screen_off.load(Ordering::Relaxed) {
-            SCREEN_OFF_ANIMATION_INTERVAL
-        } else {
-            let load = cpu.max(gpu);
-            if !iv.frames.is_empty() {
-                let idx = (iv.frame_idx.get() + 1) % iv.frames.len();
-                iv.frame_idx.set(idx);
-                if let Some(button) = &iv.button {
-                    appkit::set_image(button, &iv.frames[idx]);
+        if !screen_off {
+            self.update_metrics_bar();
+        }
+
+        let next = match iv.runner.as_ref().and_then(Runner::mode) {
+            Some(Mode::Layer) => {
+                // 프레임은 Core Animation 이 넘기므로 여기서는 속도·색만 맞춘다.
+                iv.runner.as_ref().unwrap().layer_tick((!screen_off).then_some(interval));
+                if screen_off {
+                    SCREEN_OFF_ANIMATION_INTERVAL
+                } else {
+                    LAYER_TICK
                 }
             }
-            // 배터리 사용 중 + 저부하면 1.5배 느리게
-            animation_interval(load) * if !plugged && load < 20.0 { 1.5 } else { 1.0 }
+            _ => {
+                if menu_open {
+                    iv.anim_interval.get()
+                } else if screen_off {
+                    SCREEN_OFF_ANIMATION_INTERVAL
+                } else {
+                    if let Some(r) = &iv.runner {
+                        r.next_frame();
+                    }
+                    interval
+                }
+            }
         };
         self.schedule_animation(next);
     }
@@ -453,6 +650,8 @@ impl Controller {
         if update {
             self.update_ui();
         }
+        // 메뉴가 열려 있는 동안은 애니메이션 타이머(기본 모드)가 멈추므로 여기서 갱신
+        self.update_metrics_bar();
     }
 
     fn menu_will_open(&self) {

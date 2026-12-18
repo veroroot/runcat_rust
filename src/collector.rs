@@ -104,6 +104,8 @@ impl Collector {
     fn collect_minimal(&mut self, shared: &Shared) {
         self.need_top_collect = false;
         let cpu = self.cpu();
+        // 메모리는 그래프와 메뉴 막대 지표에 쓰이므로 닫혀 있어도 읽는다 (가벼운 호출).
+        let mem = self.mem();
         let gpu = self.gpu.read();
         let bat = (self.close_counter % 30 == 0).then(battery::read).flatten();
         self.close_counter += 1;
@@ -121,8 +123,9 @@ impl Collector {
             }
         }
         s.cpu = cpu;
+        s.mem = mem;
         s.gpu = gpu;
-        s.history.push(cpu, gpu.device as f64);
+        s.history.push(cpu, gpu.device as f64, mem);
     }
 
     /// 메뉴 열림: 전체 지표 수집.
@@ -220,7 +223,7 @@ impl Collector {
         if let Some(d) = disk {
             s.disk = d;
         }
-        s.history.push(cpu, gpu.device as f64);
+        s.history.push(cpu, gpu.device as f64, mem);
         s.needs_update = true;
         drop(s);
 
