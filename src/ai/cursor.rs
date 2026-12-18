@@ -116,7 +116,7 @@ fn usage(v: &Value) -> ProviderUsage {
     let plan = v.get("membershipType").and_then(Value::as_str).filter(|s| !s.is_empty()).map(|s| {
         s.split('_').map(|w| w.chars().take(1).flat_map(char::to_uppercase).chain(w.chars().skip(1)).collect::<String>()).collect::<Vec<_>>().join(" ")
     });
-    ProviderUsage { plan, bars, notes, stale: false }
+    ProviderUsage { plan, bars, notes, ..Default::default() }
 }
 
 impl Provider for Cursor {

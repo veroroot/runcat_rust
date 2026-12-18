@@ -46,6 +46,17 @@ const FRAME_PNGS: [&[u8]; 5] = [
     include_bytes!("../assets/frames/frame_4.png"),
 ];
 
+/// "3분 전", "2시간 전"
+fn ago(unix: i64) -> String {
+    let secs = (ai::time::now_unix() - unix).max(0);
+    match secs {
+        s if s < 60 => "방금".into(),
+        s if s < 3600 => format!("{}분 전", s / 60),
+        s if s < 86_400 => format!("{}시간 전", s / 3600),
+        s => format!("{}일 전", s / 86_400),
+    }
+}
+
 /// 저장된 "AI 사용량 경고 알림" 설정 (기본: 켬).
 pub fn ai_alerts_enabled() -> bool {
     appkit::defaults_bool(KEY_AI_ALERTS, true)
@@ -960,7 +971,7 @@ impl Controller {
                         title.push((plan.clone(), Tone::Normal));
                     }
                     if u.stale {
-                        title.push(("  (갱신 실패, 이전 값)".into(), Tone::Warn));
+                        title.push((format!("  (갱신 실패 · {} 값)", ago(u.fetched_at)), Tone::Warn));
                     }
                     st.set(&rows.title, &st.title, &title);
                     appkit::set_hidden(&rows.title, false);
@@ -970,23 +981,30 @@ impl Controller {
                             appkit::set_hidden(item, true);
                             continue;
                         };
-                        let mut tail: Vec<String> = Vec::new();
-                        if let Some(extra) = &b.extra {
-                            tail.push(extra.clone());
-                        }
-                        if let Some(r) = b.reset_at {
-                            tail.push(reset_in(r));
-                        }
-                        let tail = if tail.is_empty() { String::new() } else { format!("  · {}", tail.join(" · ")) };
-                        st.set(
-                            item,
-                            &st.row,
-                            &[
+                        // 리셋 시각이 지났으면 받아 둔 사용률은 더 이상 맞지 않는다 (잠자기 후 등).
+                        let was_reset = b.reset_at.is_some_and(|r| r <= ai::time::now_unix());
+                        let segs = if was_reset {
+                            vec![
+                                (format!("  {:<10}{}  ", b.label, bar(0.0, 10)), Tone::Normal),
+                                ("  리셋됨 · 다음 조회 때 갱신".to_string(), Tone::Normal),
+                            ]
+                        } else {
+                            let mut tail: Vec<String> = Vec::new();
+                            if let Some(extra) = &b.extra {
+                                tail.push(extra.clone());
+                            }
+                            if let Some(r) = b.reset_at {
+                                tail.push(reset_in(r));
+                            }
+                            let tail =
+                                if tail.is_empty() { String::new() } else { format!("  · {}", tail.join(" · ")) };
+                            vec![
                                 (format!("  {:<10}{}  ", b.label, bar(b.pct, 10)), Tone::Normal),
                                 (format!("{:>3.0}%", b.pct), usage(b.pct)),
                                 (tail, Tone::Normal),
-                            ],
-                        );
+                            ]
+                        };
+                        st.set(item, &st.row, &segs);
                         appkit::set_hidden(item, false);
                     }
                     for (i, item) in rows.notes.iter().enumerate() {

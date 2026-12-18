@@ -127,6 +127,8 @@ pub struct ProviderUsage {
     pub notes: Vec<String>,
     /// 마지막 조회가 실패해 이전 값을 보여주는 중
     pub stale: bool,
+    /// 이 값을 받아온 시각 (unix 초)
+    pub fetched_at: i64,
 }
 
 #[derive(Clone, Default, Debug)]

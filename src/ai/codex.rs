@@ -63,7 +63,7 @@ fn usage(v: &Value) -> ProviderUsage {
         }
     }
     let plan = v.get("plan_type").and_then(Value::as_str).filter(|s| !s.is_empty()).map(capitalize);
-    ProviderUsage { plan, bars, notes, stale: false }
+    ProviderUsage { plan, bars, notes, ..Default::default() }
 }
 
 impl Provider for Codex {

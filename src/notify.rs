@@ -2,9 +2,11 @@
 //!
 //! - 한도 막대(예: Claude 5h)가 80%, 95% 를 처음 넘을 때 한 번씩 알린다.
 //! - 리셋 시각이 바뀌면(새 창) 다시 알릴 수 있게 초기화한다.
+//! - 이미 알린 기준은 파일에 저장해 RunCat 을 다시 켜도 같은 창에서 또 알리지 않는다.
 //! - RunCat.app 으로 실행하면 UserNotifications 로, 그 외(cargo run)에는 osascript 로 보낸다.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -45,7 +47,58 @@ fn same_window(a: Option<i64>, b: Option<i64>) -> bool {
     }
 }
 
+/// ~/Library/Application Support/RunCat-Rust/alerts.json
+fn state_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join("Library/Application Support/RunCat-Rust/alerts.json"))
+}
+
 impl AlertTracker {
+    /// 저장된 알림 기록을 읽는다 (없거나 깨졌으면 빈 기록).
+    pub fn load() -> Self {
+        let Some(path) = state_path() else { return Self::default() };
+        let Ok(bytes) = std::fs::read(&path) else { return Self::default() };
+        Self::from_json(&bytes, crate::ai::time::now_unix())
+    }
+
+    fn from_json(bytes: &[u8], now: i64) -> Self {
+        let mut sent = HashMap::new();
+        if let Ok(serde_json::Value::Object(map)) = serde_json::from_slice::<serde_json::Value>(bytes) {
+            for (key, v) in map {
+                let reset = v.get("reset_at").and_then(|r| r.as_i64());
+                let level = v.get("level").and_then(|l| l.as_u64()).unwrap_or(0) as usize;
+                // 리셋 시각이 지난 기록은 더 이상 의미가 없다.
+                if reset.is_some_and(|r| r + RESET_TOLERANCE_SECS > now) {
+                    sent.insert(key, (reset, level.min(THRESHOLDS.len())));
+                }
+            }
+        }
+        Self { sent }
+    }
+
+    fn to_json(&self) -> String {
+        let map: serde_json::Map<String, serde_json::Value> = self
+            .sent
+            .iter()
+            .filter(|(_, (reset, level))| reset.is_some() && *level > 0)
+            .map(|(k, (reset, level))| (k.clone(), serde_json::json!({ "reset_at": reset, "level": level })))
+            .collect();
+        serde_json::Value::Object(map).to_string()
+    }
+
+    /// 기록 저장 (실패해도 무시: 최악의 경우 재시작 후 한 번 더 알림).
+    pub fn save(&self) {
+        let Some(path) = state_path() else { return };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // 쓰는 도중 종료돼도 깨지지 않도록 임시 파일에 쓰고 바꾼다.
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, self.to_json()).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+
     /// 새로 넘은 기준이 있으면 보낼 알림 목록을 돌려준다.
     pub fn check(&mut self, provider: &str, usage: &ProviderUsage) -> Vec<Alert> {
         let mut alerts = Vec::new();
@@ -187,6 +240,22 @@ mod tests {
         let mut u = usage(99.0, Some(1));
         u.stale = true;
         assert!(t.check("Claude", &u).is_empty());
+    }
+
+    #[test]
+    fn persisted_state_roundtrip() {
+        let mut t = AlertTracker::default();
+        assert_eq!(t.check("Claude", &usage(85.0, Some(5_000))).len(), 1);
+        let json = t.to_json();
+        // 재시작 후 같은 창 → 다시 알리지 않음
+        let mut t2 = AlertTracker::from_json(json.as_bytes(), 1_000);
+        assert_eq!(t2.check("Claude", &usage(86.0, Some(5_000))).len(), 0);
+        assert_eq!(t2.check("Claude", &usage(96.0, Some(5_000))).len(), 1);
+        // 리셋 시각이 지난 기록은 버림
+        let t3 = AlertTracker::from_json(json.as_bytes(), 100_000);
+        assert!(t3.sent.is_empty());
+        // 깨진 파일
+        assert!(AlertTracker::from_json(b"not json", 0).sent.is_empty());
     }
 
     #[test]

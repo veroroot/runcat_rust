@@ -49,6 +49,10 @@ const IDLE_INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// 메뉴를 열었을 때, 마지막 시도가 이보다 오래됐으면 즉시 다시 조회.
 /// 메뉴를 자주 열어도 서비스에 요청이 몰리지 않도록 (Claude 는 429 를 자주 준다) 2분으로 둔다.
 const MENU_OPEN_REFRESH: Duration = Duration::from_secs(2 * 60);
+/// 벽시계가 단조 시계보다 이만큼 더 흘렀으면 잠자기에서 깨어난 것으로 본다
+const SLEEP_DETECT_SECS: i64 = 60;
+/// 깨어난 뒤 조회까지 기다리는 시간 (Wi-Fi 재연결)
+const AFTER_WAKE_DELAY: Duration = Duration::from_secs(15);
 
 pub(crate) struct CmdOutput {
     pub status: ExitStatus,
@@ -102,7 +106,7 @@ impl Slot {
 /// 조회 결과를 기존 상태와 합쳐 새 상태와 다음 조회 간격을 정한다.
 fn merge(prev: &AiStatus, result: FetchResult) -> (AiStatus, Duration, Option<Duration>) {
     match result {
-        Ok(u) => (AiStatus::Ok(u), OK_INTERVAL, None),
+        Ok(u) => (AiStatus::Ok(ProviderUsage { fetched_at: time::now_unix(), stale: false, ..u }), OK_INTERVAL, None),
         Err(FetchError::NotConfigured) => (AiStatus::NotConfigured, IDLE_INTERVAL, None),
         Err(FetchError::Auth(msg)) => (AiStatus::Error(msg), IDLE_INTERVAL, None),
         Err(FetchError::Transient(msg)) => (keep_stale(prev, msg), RETRY_INTERVAL, None),
@@ -130,11 +134,30 @@ pub fn run(shared: Arc<Shared>) {
         .into_iter()
         .map(|provider| Slot { provider, next_at: now, last_attempt: None, blocked_until: None })
         .collect();
-    let mut alerts = AlertTracker::default();
+    let mut alerts = AlertTracker::load();
+    // 잠자기 감지용: Instant 는 macOS 잠자기 동안 멈추고 벽시계는 흐른다.
+    let mut last_wall = time::now_unix();
+    let mut last_mono = Instant::now();
+    let mut woke_from_sleep = false;
 
     loop {
         let menu_open = shared.lock().menu_open;
         let screen_off = shared.screen_off.load(Ordering::Relaxed);
+
+        let (wall, mono) = (time::now_unix(), Instant::now());
+        let slept = (wall - last_wall) - mono.duration_since(last_mono).as_secs() as i64;
+        (last_wall, last_mono) = (wall, mono);
+        // 화면이 꺼진 채 잠깐 깨어난 경우(Power Nap 등)를 놓치지 않도록, 화면이 켜질 때까지 기억해 둔다.
+        woke_from_sleep |= slept > SLEEP_DETECT_SECS;
+        if woke_from_sleep && !screen_off {
+            woke_from_sleep = false;
+            // 깨어난 직후: 몇 시간 전 값이 남아 있으므로 네트워크가 붙을 시간을 두고 곧 다시 조회
+            for slot in &mut slots {
+                if slot.blocked_until.is_none_or(|b| mono >= b) {
+                    slot.next_at = slot.next_at.min(mono + AFTER_WAKE_DELAY);
+                }
+            }
+        }
 
         if !screen_off {
             for (i, slot) in slots.iter_mut().enumerate() {
@@ -157,8 +180,11 @@ pub fn run(shared: Arc<Shared>) {
                 s.needs_update = true;
                 drop(s);
 
-                if shared.ai_alerts.load(Ordering::Relaxed) {
-                    pending.iter().for_each(notify::send);
+                if !pending.is_empty() {
+                    alerts.save();
+                    if shared.ai_alerts.load(Ordering::Relaxed) {
+                        pending.iter().for_each(notify::send);
+                    }
                 }
 
                 slot.next_at = Instant::now() + next;
