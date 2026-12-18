@@ -1,39 +1,76 @@
-//! RunCat (Rust) — Apple Silicon / Ollama 친화적인 macOS 메뉴바 리소스 모니터.
+//! RunCat (Rust) — 메뉴 막대(macOS) · 작업 표시줄 트레이(Windows) 리소스 모니터.
 //!
 //! 구조
-//! - `collector` : 백그라운드 스레드에서 지표 수집 → `state::Shared` 에 기록
-//! - `controller`: 메인 스레드에서 아이콘 애니메이션 · 메뉴 렌더링
-//! - `metrics/*` : 지표별 수집기 (IOKit, SMC, IOHID, IOPS, sysinfo, Ollama API)
-//! - `ai/*`      : Claude / Codex / Cursor 사용량 조회 스레드
+//! - 공용: `state` · `ai/*` (AI 사용량) · `notify` (경고 판단) · `graph` · `logos` · `format` · `i18n` · `common`
+//! - macOS: `collector` · `controller` · `appkit` · `runner` · `dashboard` · `settings` · `metrics/*` (IOKit, SMC …)
+//! - Windows: `win/*` (트레이 아이콘 · 메뉴 · 수집 · 설정 파일 · 토스트)
 
-#[cfg(not(target_os = "macos"))]
-compile_error!("runcat is macOS only / runcat 은 macOS 전용입니다.");
+// Windows 에서 실행할 때 콘솔 창을 띄우지 않는다.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(not(any(target_os = "macos", windows)))]
+compile_error!("runcat supports macOS and Windows only / runcat 은 macOS · Windows 전용입니다.");
+
+// 공용 (Windows 는 아직 대시보드 · 그래프 등을 쓰지 않아 일부 항목이 쓰이지 않는다)
+#[cfg_attr(windows, allow(dead_code))]
 mod ai;
-mod appkit;
-mod collector;
-mod controller;
-mod dashboard;
-mod ffi;
+mod common;
+#[cfg_attr(windows, allow(dead_code))]
 mod format;
+#[cfg_attr(windows, allow(dead_code))]
 mod graph;
-mod hotkey;
 mod i18n;
+#[cfg_attr(windows, allow(dead_code))]
 mod logos;
+#[cfg_attr(windows, allow(dead_code))]
 mod metrics;
+#[cfg_attr(windows, allow(dead_code))]
 mod notify;
-mod power;
-mod runner;
-mod settings;
+#[cfg_attr(windows, allow(dead_code))]
 mod state;
 
+// macOS
+#[cfg(target_os = "macos")]
+mod appkit;
+#[cfg(target_os = "macos")]
+mod collector;
+#[cfg(target_os = "macos")]
+mod controller;
+#[cfg(target_os = "macos")]
+mod dashboard;
+#[cfg(target_os = "macos")]
+mod ffi;
+#[cfg(target_os = "macos")]
+mod hotkey;
+#[cfg(target_os = "macos")]
+mod power;
+#[cfg(target_os = "macos")]
+mod runner;
+#[cfg(target_os = "macos")]
+mod settings;
+
+// Windows
+#[cfg(windows)]
+mod win;
+
+#[cfg(windows)]
+fn main() {
+    win::run();
+}
+
+#[cfg(target_os = "macos")]
 use std::fs::{File, OpenOptions};
+#[cfg(target_os = "macos")]
 use std::os::fd::AsRawFd;
+#[cfg(target_os = "macos")]
 use std::sync::Arc;
+#[cfg(target_os = "macos")]
 use std::thread;
 
+#[cfg(target_os = "macos")]
 use objc2::MainThreadMarker;
 
+#[cfg(target_os = "macos")]
 enum InstanceLock {
     /// 이 프로세스가 유일한 인스턴스. 파일을 닫으면 잠금이 풀리므로 종료 시까지 보관한다.
     Acquired(#[allow(dead_code)] File),
@@ -42,6 +79,7 @@ enum InstanceLock {
     Unavailable,
 }
 
+#[cfg(target_os = "macos")]
 /// 사용자별 임시 폴더($TMPDIR)의 잠금 파일로 중복 실행을 막는다.
 /// flock 은 프로세스가 종료(비정상 종료 포함)되면 OS 가 자동으로 해제한다.
 fn acquire_instance_lock() -> InstanceLock {
@@ -58,6 +96,7 @@ fn acquire_instance_lock() -> InstanceLock {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn main() {
     let mtm = MainThreadMarker::new().expect("must run on the main thread");
     i18n::init();

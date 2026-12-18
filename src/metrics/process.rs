@@ -75,11 +75,13 @@ impl OllamaTracker {
     }
 }
 
+#[cfg(target_os = "macos")]
 extern "C" {
     /// libproc (libSystem): PID 의 프로세스 이름
     fn proc_name(pid: libc::c_int, buffer: *mut libc::c_void, buffersize: u32) -> libc::c_int;
 }
 
+#[cfg(target_os = "macos")]
 fn name_of(pid: u32) -> Option<String> {
     let mut buf = [0u8; 256];
     // SAFETY: buf 는 크기를 넘겨준 유효한 버퍼.
@@ -88,6 +90,7 @@ fn name_of(pid: u32) -> Option<String> {
 }
 
 /// 프로세스에 SIGTERM 을 보낸다. 그 사이 PID 가 다른 프로세스로 바뀌었으면 보내지 않는다.
+#[cfg(target_os = "macos")]
 pub fn terminate(pid: u32, expected_name: &str) -> Result<(), String> {
     let current = name_of(pid).ok_or_else(|| crate::tr!("{expected_name} (PID {pid}) 은(는) 이미 종료되었습니다.", "{expected_name} (PID {pid}) has already exited."))?;
     // proc_name 은 이름을 짧게 자를 수 있어 앞부분이 같으면 같은 프로세스로 본다.

@@ -108,17 +108,58 @@ mod tests {
 
 /// 로컬 시각 표시: 오늘이면 "14:40", 다른 날이면 "12/19 09:10".
 pub fn local_clock(unix: i64) -> String {
-    fn local(t: i64) -> Option<libc::tm> {
-        let tt: libc::time_t = t as libc::time_t;
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        // SAFETY: tt / tm 은 유효한 지역 변수, localtime_r 은 스레드 안전.
-        let ok = unsafe { !libc::localtime_r(&tt, &mut tm).is_null() };
-        ok.then_some(tm)
-    }
     let (Some(t), Some(today)) = (local(unix), local(now_unix())) else { return "--:--".into() };
-    if (t.tm_year, t.tm_yday) == (today.tm_year, today.tm_yday) {
-        format!("{:02}:{:02}", t.tm_hour, t.tm_min)
+    if (t.year, t.month, t.day) == (today.year, today.month, today.day) {
+        format!("{:02}:{:02}", t.hour, t.minute)
     } else {
-        format!("{}/{} {:02}:{:02}", t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min)
+        format!("{}/{} {:02}:{:02}", t.month, t.day, t.hour, t.minute)
+    }
+}
+
+/// 지역 시각 (월 1~12)
+struct LocalTime {
+    year: i32,
+    month: u32,
+    day: u32,
+    hour: u32,
+    minute: u32,
+}
+
+#[cfg(unix)]
+fn local(t: i64) -> Option<LocalTime> {
+    let tt: libc::time_t = t as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: tt / tm 은 유효한 지역 변수, localtime_r 은 스레드 안전.
+    let ok = unsafe { !libc::localtime_r(&tt, &mut tm).is_null() };
+    ok.then(|| LocalTime {
+        year: tm.tm_year + 1900,
+        month: (tm.tm_mon + 1) as u32,
+        day: tm.tm_mday as u32,
+        hour: tm.tm_hour as u32,
+        minute: tm.tm_min as u32,
+    })
+}
+
+#[cfg(windows)]
+fn local(t: i64) -> Option<LocalTime> {
+    use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    // FILETIME: 1601-01-01 부터 100ns 단위
+    let ticks = (t.checked_add(11_644_473_600)?).checked_mul(10_000_000)? as u64;
+    let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    // SAFETY: 모두 유효한 지역 변수를 가리킨다.
+    unsafe {
+        let mut utc: SYSTEMTIME = std::mem::zeroed();
+        let mut loc: SYSTEMTIME = std::mem::zeroed();
+        if FileTimeToSystemTime(&ft, &mut utc) == 0 || SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut loc) == 0 {
+            return None;
+        }
+        Some(LocalTime {
+            year: loc.wYear as i32,
+            month: loc.wMonth as u32,
+            day: loc.wDay as u32,
+            hour: loc.wHour as u32,
+            minute: loc.wMinute as u32,
+        })
     }
 }

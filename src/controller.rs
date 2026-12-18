@@ -22,6 +22,7 @@ use crate::graph;
 use crate::notify;
 use crate::runner::{Mode, Runner};
 use crate::state::{AiStatus, Shared, State};
+use crate::common::*;
 
 const SCREEN_OFF_ANIMATION_INTERVAL: f64 = 5.0;
 /// 레이어 모드에서 속도·색을 맞추는 주기 (애니메이션 자체는 Core Animation 이 돌림)
@@ -29,7 +30,6 @@ const LAYER_TICK: f64 = 1.0;
 /// 메뉴 막대 지표 글자 갱신 최소 간격
 const METRICS_BAR_INTERVAL: Duration = Duration::from_secs(2);
 
-const KEY_AI_ALERTS: &str = "aiUsageAlerts";
 /// 예전 버전의 "CPU · 메모리 % 표시" 설정 (새 항목별 설정의 초기값으로만 사용)
 const KEY_METRICS_BAR_LEGACY: &str = "menuBarMetrics";
 
@@ -91,55 +91,6 @@ const TOP_ROWS: usize = 3;
 const AI_BARS: usize = 4;
 const AI_NOTES: usize = 2;
 
-const CAT_PNGS: [&[u8]; 5] = [
-    include_bytes!("../assets/frames/frame_0.png"),
-    include_bytes!("../assets/frames/frame_1.png"),
-    include_bytes!("../assets/frames/frame_2.png"),
-    include_bytes!("../assets/frames/frame_3.png"),
-    include_bytes!("../assets/frames/frame_4.png"),
-];
-
-/// 직접 디자인한 강아지 (scripts/gen_dog_frames.py 로 생성)
-const DOG_PNGS: [&[u8]; 5] = [
-    include_bytes!("../assets/frames_dog/frame_0.png"),
-    include_bytes!("../assets/frames_dog/frame_1.png"),
-    include_bytes!("../assets/frames_dog/frame_2.png"),
-    include_bytes!("../assets/frames_dog/frame_3.png"),
-    include_bytes!("../assets/frames_dog/frame_4.png"),
-];
-
-/// 직접 디자인한 토끼 (scripts/gen_rabbit_frames.py)
-const RABBIT_PNGS: [&[u8]; 5] = [
-    include_bytes!("../assets/frames_rabbit/frame_0.png"),
-    include_bytes!("../assets/frames_rabbit/frame_1.png"),
-    include_bytes!("../assets/frames_rabbit/frame_2.png"),
-    include_bytes!("../assets/frames_rabbit/frame_3.png"),
-    include_bytes!("../assets/frames_rabbit/frame_4.png"),
-];
-
-/// 직접 디자인한 거북이 (scripts/gen_turtle_frames.py)
-const TURTLE_PNGS: [&[u8]; 5] = [
-    include_bytes!("../assets/frames_turtle/frame_0.png"),
-    include_bytes!("../assets/frames_turtle/frame_1.png"),
-    include_bytes!("../assets/frames_turtle/frame_2.png"),
-    include_bytes!("../assets/frames_turtle/frame_3.png"),
-    include_bytes!("../assets/frames_turtle/frame_4.png"),
-];
-
-/// 러너 종류 = 저장값 = 메뉴 항목 tag. 저장값이 바뀌지 않도록 새 러너는 뒤에 번호를 붙인다.
-const RUNNER_CAT: usize = 0;
-const RUNNER_DOG: usize = 1;
-const RUNNER_CUSTOM: usize = 2;
-const RUNNER_RABBIT: usize = 3;
-const RUNNER_TURTLE: usize = 4;
-/// 메뉴에 보이는 순서: (종류, 제목)
-const RUNNER_MENU: [(usize, &str, &str); 5] = [
-    (RUNNER_CAT, "고양이 (기본)", "Cat (default)"),
-    (RUNNER_DOG, "강아지", "Dog"),
-    (RUNNER_RABBIT, "토끼", "Rabbit"),
-    (RUNNER_TURTLE, "거북이", "Turtle"),
-    (RUNNER_CUSTOM, "사용자 이미지", "Custom Images"),
-];
 
 /// 활성 상태 보기 앱 열기 (macOS 11+ 는 /System/Applications)
 fn open_activity_monitor() {
@@ -152,128 +103,7 @@ fn open_activity_monitor() {
     }
 }
 
-/// 모든 AI 서비스 중 가장 높은 한도 사용률
-fn ai_peak_all(s: &State) -> Option<f64> {
-    s.ai.iter().filter_map(ai_peak).reduce(f64::max)
-}
 
-/// 러너 색: AI 한도 95% · CPU 100°C · 배터리 10% 이하 → 빨강, 80% · 90°C · 20% 이하 → 주황.
-fn status_tint(s: &State) -> Option<(f64, f64, f64)> {
-    let ai = ai_peak_all(s).unwrap_or(0.0);
-    let temp = s.thermal.cpu_temp;
-    let bat = s.bat.as_ref().filter(|b| !b.plugged).map_or(100.0, |b| b.pct);
-    if ai >= 95.0 || temp >= notify::HOT_TEMP || bat <= 10.0 {
-        Some(TINT_CRIT)
-    } else if ai >= 80.0 || temp >= 90.0 || bat <= 20.0 {
-        Some(TINT_WARN)
-    } else {
-        None
-    }
-}
-
-/// 클립보드용 상태 요약
-fn summary_text(s: &State) -> String {
-    let mut out = vec![crate::tr!("RunCat 상태 · {}", "RunCat status · {}", ai::time::local_clock(ai::time::now_unix()))];
-    out.push(crate::tr!("CPU {:.0}% · GPU {:.0}% · 메모리 {:.0}%", "CPU {:.0}% · GPU {:.0}% · Memory {:.0}%", s.cpu, s.gpu.device, s.mem));
-    if s.thermal.cpu_temp > 0.0 {
-        out.push(crate::tr!("CPU 온도 {:.0}°C", "CPU temperature {:.0}°C", s.thermal.cpu_temp));
-    }
-    if s.disk.total_gb > 0.0 {
-        out.push(crate::tr!("디스크 {:.1} / {:.1} GB ({:.0}%)", "Disk {:.1} / {:.1} GB ({:.0}%)", s.disk.used_gb, s.disk.total_gb, s.disk.pct));
-    }
-    if let Some(b) = &s.bat {
-        let plugged = if b.plugged { crate::i18n::t(" (전원 연결)", " (plugged in)") } else { "" };
-        out.push(crate::tr!("배터리 {:.0}%{}", "Battery {:.0}%{}", b.pct, plugged));
-    }
-    if !s.net.iface.is_empty() {
-        out.push(crate::tr!("네트워크 {} ↓{} ↑{}", "Network {} ↓{} ↑{}", s.net.iface, rate(s.net.down_kb), rate(s.net.up_kb)));
-    }
-    for (name, status) in ai::PROVIDERS.iter().zip(&s.ai) {
-        if let AiStatus::Ok(u) = status {
-            let bars: Vec<String> = u
-                .bars
-                .iter()
-                .map(|b| {
-                    let reset = b.reset_at.map(|r| format!(" ({})", reset_in(r))).unwrap_or_default();
-                    format!("{} {:.0}%{reset}", b.label, b.pct)
-                })
-                .collect();
-            let plan = u.plan.as_deref().map(|p| format!(" {p}")).unwrap_or_default();
-            out.push(format!("{name}{plan}: {}", bars.join(", ")));
-        }
-    }
-    out.join("\n")
-}
-
-/// AI 서비스의 가장 높은 한도 사용률 (리셋 시각이 지난 한도는 제외). 값이 없으면 None.
-fn ai_peak(status: &AiStatus) -> Option<f64> {
-    let AiStatus::Ok(u) = status else { return None };
-    if u.bars.is_empty() {
-        return None;
-    }
-    let now = ai::time::now_unix();
-    u.bars.iter().filter(|b| b.reset_at.is_none_or(|r| r > now)).map(|b| b.pct).reduce(f64::max).or(Some(0.0))
-}
-
-/// "3분 전", "2시간 전"
-fn ago(unix: i64) -> String {
-    let secs = (ai::time::now_unix() - unix).max(0);
-    match secs {
-        s if s < 60 => crate::i18n::t("방금", "just now").into(),
-        s if s < 3600 => crate::tr!("{}분 전", "{}m ago", s / 60),
-        s if s < 86_400 => crate::tr!("{}시간 전", "{}h ago", s / 3600),
-        s => crate::tr!("{}일 전", "{}d ago", s / 86_400),
-    }
-}
-
-const KEY_ALERT_PRESET: &str = "aiAlertPreset";
-const KEY_STATUS_COLOR: &str = "statusColor";
-const KEY_SPEED_SOURCE: &str = "speedSource";
-const KEY_HOTKEY: &str = "globalHotkey";
-const KEY_DASHBOARD: &str = "dashboard";
-
-/// 러너 속도 기준 = 저장값 = 메뉴 tag
-const SPEED_SOURCES: [(&str, &str); 4] = [
-    ("CPU · GPU 중 높은 값 (기본)", "Higher of CPU · GPU (default)"),
-    ("CPU", "CPU"),
-    ("GPU", "GPU"),
-    ("AI 사용량 (가장 높은 한도)", "AI usage (highest limit)"),
-];
-
-/// 잠자기 방지 선택지: (제목, 지속 시간 초; 0 = 끄기, -1 = 계속)
-const SLEEP_OPTIONS: [(&str, &str, i64); 4] = [
-    ("끄기", "Off", 0),
-    ("1시간", "1 hour", 3600),
-    ("3시간", "3 hours", 3 * 3600),
-    ("계속 (끌 때까지)", "Until turned off", -1),
-];
-
-/// (한국어, 영어) 쌍에서 현재 언어 고르기
-fn pick<'a>(ko: &'a str, en: &'a str) -> &'a str {
-    if crate::i18n::ko() {
-        ko
-    } else {
-        en
-    }
-}
-
-/// 상태 색: 주황 / 빨강 (macOS 시스템 색과 비슷하게)
-const TINT_WARN: (f64, f64, f64) = (1.0, 0.62, 0.04);
-const TINT_CRIT: (f64, f64, f64) = (1.0, 0.23, 0.19);
-
-/// AI 사용량 경고 설명 (메뉴 항목 툴팁)
-const AI_ALERT_HELP_KO: &str = "각 한도(Claude · Codex 5시간 / 주간, Cursor 월 플랜)의 사용률이 고른 기준을 넘으면 알립니다.\n\
-예) 80% · 95%: Claude 5시간 한도가 80%를 넘을 때 1번, 95%를 넘을 때 1번.\n\
-같은 한도에서 같은 기준으로는 다시 알리지 않고, 한도가 리셋되면 처음부터 다시 알립니다.\n\
-95% 이상은 '거의 소진' 알림으로 표시됩니다. 알림을 누르면 해당 서비스 사용량 페이지가 열립니다.";
-const AI_ALERT_HELP_EN: &str = "Alerts when a limit (Claude · Codex 5-hour / weekly, Cursor monthly plan) passes the chosen threshold.\n\
-e.g. 80% · 95%: once when the Claude 5-hour limit passes 80%, once more at 95%.\n\
-The same threshold is not repeated for the same limit; alerts start over after the limit resets.\n\
-95% and above shows as 'almost exhausted'. Click an alert to open that service's usage page.";
-const KEY_SYS_ALERTS: &str = "systemAlerts";
-/// 예전 버전의 "사용자 이미지 사용" 설정 (runnerKind 가 없을 때만 참고)
-const KEY_CUSTOM_RUNNER_LEGACY: &str = "customRunner";
-const KEY_RUNNER: &str = "runnerKind";
 
 /// 저장된 알림 설정을 공유 상태에 반영한다. 백그라운드 스레드가 첫 결과를 내기 전에 호출.
 pub fn load_alert_settings(shared: &Shared) {

@@ -9,26 +9,34 @@
 //! "항상 허용"을 누르면 RunCat 을 다시 빌드해도 다시 묻지 않는다 (앱 서명과 무관).
 
 use std::path::PathBuf;
+#[cfg(target_os = "macos")]
 use std::process::Command;
+#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 use serde_json::Value;
 
 use super::http::{get_json, num};
 use super::time::{now_unix, parse_timestamp};
-use super::{run_command, FetchError, FetchResult, Provider};
+#[cfg(target_os = "macos")]
+use super::run_command;
+use super::{FetchError, FetchResult, Provider};
 use crate::state::{ProviderUsage, UsageBar};
 
+#[cfg(target_os = "macos")]
 const KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 const BETA: &str = "oauth-2025-04-20";
 /// Keychain 접근이 거부되면 이 시간 동안 다시 묻지 않는다 (대화상자 반복 방지).
 /// 다시 시도하려면 RunCat 을 재시작하면 된다.
 /// 벽시계(unix 초) 기준: Instant 는 잠자기 동안 멈춰 실제로는 며칠씩 늘어날 수 있다.
+#[cfg(target_os = "macos")]
 const KEYCHAIN_BACKOFF_SECS: i64 = 24 * 60 * 60;
 /// security 의 errSecItemNotFound 종료 코드
+#[cfg(target_os = "macos")]
 const SECURITY_NOT_FOUND: i32 = 44;
 /// Keychain 허용 대화상자에 응답하지 않으면 이 시간 뒤 포기 (거부로 간주)
+#[cfg(target_os = "macos")]
 const KEYCHAIN_TIMEOUT: Duration = Duration::from_secs(120);
 
 struct Creds {
@@ -47,15 +55,18 @@ impl Creds {
 pub struct Claude {
     creds: Option<Creds>,
     /// unix 초
+    #[cfg(target_os = "macos")]
     keychain_blocked_until: Option<i64>,
 }
 
+#[cfg(target_os = "macos")]
 enum KeychainRead {
     Found(String),
     NotFound,
     Denied,
 }
 
+#[cfg(target_os = "macos")]
 fn read_keychain() -> KeychainRead {
     let out = run_command(
         Command::new("/usr/bin/security").args(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"]),
@@ -78,7 +89,7 @@ fn read_keychain() -> KeychainRead {
 fn credentials_file() -> Option<PathBuf> {
     let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))?;
+        .or_else(|| super::home_dir().map(|h| h.join(".claude")))?;
     Some(dir.join(".credentials.json"))
 }
 
@@ -102,12 +113,17 @@ fn parse_creds(json: &str) -> Option<Creds> {
 
 impl Claude {
     pub fn new() -> Self {
-        Self { creds: None, keychain_blocked_until: None }
+        Self {
+            creds: None,
+            #[cfg(target_os = "macos")]
+            keychain_blocked_until: None,
+        }
     }
 
     fn load_creds(&mut self) -> Option<Creds> {
-        let keychain_allowed = self.keychain_blocked_until.map_or(true, |t| now_unix() >= t);
-        if keychain_allowed {
+        // macOS 는 Keychain 을 먼저 보고, Windows 는 파일(~/.claude/.credentials.json)만 쓴다.
+        #[cfg(target_os = "macos")]
+        if self.keychain_blocked_until.map_or(true, |t| now_unix() >= t) {
             match read_keychain() {
                 KeychainRead::Found(json) => {
                     if let Some(c) = parse_creds(&json) {
