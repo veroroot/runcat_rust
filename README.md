@@ -96,6 +96,12 @@ cargo run --release            # 개발용: 바로 실행 (터미널에 붙어�
 
 ### 1. 설치 (`/Applications`로 이동)
 
+**빌드된 앱 받기**: [Releases](https://github.com/veroroot/runcat_rust/releases) 의 `RunCat-x.y.z-macos-universal.zip` 을 풀어
+`RunCat.app` 을 `/Applications` 로 옮깁니다. 서명 · 공증하지 않은 앱이라 처음 한 번은 **우클릭 → 열기** 를 하거나
+`xattr -dr com.apple.quarantine /Applications/RunCat.app` 을 실행하세요.
+
+**직접 빌드:**
+
 ```bash
 cd runcat_rust
 ./scripts/bundle.sh                          # RunCat.app 생성
@@ -234,8 +240,13 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 
 ### 받기 · 빌드
 
-- **빌드된 파일 받기**: GitHub 저장소 → Actions → 최근 CI 실행 → Artifacts 의 `runcat-windows-x64` (runcat.exe).
-  서명하지 않은 파일이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행** 을 누르세요.
+- **설치 파일 (권장)**: [Releases](https://github.com/veroroot/runcat_rust/releases) 의 `RunCat-Setup-x.y.z.exe`.
+  관리자 권한 없이 `%LOCALAPPDATA%\Programs\RunCat` 에 설치되고, 시작 메뉴 바로가기 · Windows 시작 시 자동 실행 선택 ·
+  제어판 제거가 들어 있습니다. 새 버전 설치 파일을 실행하면 실행 중인 RunCat 을 끄고 덮어씁니다.
+  설치 없이 쓰려면 `RunCat-x.y.z-windows-x64.zip` 의 `runcat.exe`.
+- 서명하지 않은 파일이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행** 을 누르세요.
+  Chrome 이 다운로드를 막으면 `chrome://downloads` 에서 **유지** 를 누르세요.
+- **개발 중인 빌드**: GitHub 저장소 → Actions → 최근 CI 실행 → Artifacts 의 `runcat-windows-x64`.
 - **직접 빌드**: [rustup](https://rustup.rs) 과 Visual Studio Build Tools (C++ 빌드 도구) 를 설치한 뒤
   ```powershell
   cd runcat_rust
@@ -260,6 +271,18 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 - **GPU · CPU 온도 · 팬은 아직 표시하지 않습니다** (Windows 에는 온도를 읽는 표준 방법이 없음).
   그래서 CPU 고온 알림도 없고, 배터리 부족 알림만 있습니다.
 - 대시보드 카드 · 설정 창 · 전역 단축키 · 프로세스 종료 · 사용자 러너 이미지는 다음 단계에서 추가할 예정입니다.
+
+## 릴리스 만들기
+
+1. `Cargo.toml` 의 `version` 을 올려 develop 에 반영하고, develop → main 으로 merge 합니다.
+2. main 에서 태그를 push 합니다. 태그는 `v` + Cargo.toml 버전이어야 합니다.
+   ```bash
+   git checkout main && git pull
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+3. Actions 의 **Release** 워크플로가 Windows 설치 파일 · zip, macOS 유니버설 `.app` zip, `SHA256SUMS.txt` 를 만들어
+   GitHub Release 에 올립니다 (10분 안팎).
 
 ## 프로젝트 구조
 
@@ -299,7 +322,10 @@ assets/            고양이 프레임 PNG, AppIcon.icns (원본에서 복사)
   frames_dog/ frames_rabbit/ frames_turtle/
                    강아지 · 토끼 · 거북이 프레임 PNG (직접 디자인, scripts/gen_*_frames.py)
 scripts/bundle.sh  .app 번들 생성
-.github/workflows/ci.yml  macOS · Windows 빌드와 테스트 (경고도 실패), Windows exe 업로드
+.github/workflows/ci.yml       macOS · Windows 빌드와 테스트 (경고도 실패), Windows exe · 설치 파일 업로드
+.github/workflows/release.yml  태그(v*) push 시 설치 파일 · zip 을 GitHub Release 에 올림
+installer/runcat.iss  Windows 설치 파일 (Inno Setup)
+build.rs           Windows exe 아이콘 · 버전 정보 (assets/AppIcon.ico)
 ```
 
 ## Python 버전과 달라진 점
