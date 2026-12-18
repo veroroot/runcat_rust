@@ -204,7 +204,7 @@ impl Items {
     }
 
     /// 원본과 같은 순서로 메뉴 구성 (그래프는 맨 위).
-    fn build_menu(&self, menu: &AnyObject, quit: &Id) {
+    fn build_menu(&self, menu: &AnyObject, login_item: &Id, quit: &Id) {
         let sep = appkit::separator;
         let add = |i: &Id| appkit::menu_add(menu, i);
         add(&self.legend);
@@ -242,6 +242,7 @@ impl Items {
         add(&self.ol_gpu);
         add(&self.ol_cpu);
         add(&sep());
+        add(login_item);
         add(quit);
     }
 }
@@ -258,6 +259,9 @@ pub struct Ivars {
     anim_interval: Cell<f64>,
     anim_timer: RefCell<Option<Id>>,
     refresh_timer: RefCell<Option<Id>>,
+    login_item: Id,
+    /// 마지막 등록/해제 시도가 실패했으면 안내 문구
+    login_item_error: Cell<Option<&'static str>>,
     items: Items,
     styles: Styles,
 }
@@ -281,6 +285,11 @@ define_class!(
         #[unsafe(method(refreshMenu:))]
         fn on_refresh(&self, _timer: &AnyObject) {
             guard(|| self.refresh_menu());
+        }
+
+        #[unsafe(method(toggleLoginItem:))]
+        fn on_toggle_login_item(&self, _sender: &AnyObject) {
+            guard(|| self.toggle_login_item());
         }
 
         #[unsafe(method(quit:))]
@@ -330,6 +339,8 @@ impl Controller {
             anim_interval: Cell::new(0.5),
             anim_timer: RefCell::new(None),
             refresh_timer: RefCell::new(None),
+            login_item: appkit::new_info_item(),
+            login_item_error: Cell::new(None),
             items: Items::new(),
             styles: Styles::new(),
         };
@@ -350,7 +361,9 @@ impl Controller {
     fn setup(&self) {
         let iv = self.ivars();
         let quit = appkit::new_action_item("Quit", sel!(quit:), "q", self.target());
-        iv.items.build_menu(&iv.menu, &quit);
+        appkit::set_action(&iv.login_item, sel!(toggleLoginItem:), self.target());
+        iv.items.build_menu(&iv.menu, &iv.login_item, &quit);
+        self.refresh_login_item();
         appkit::menu_set_delegate(&iv.menu, self.target());
         appkit::status_item_set_menu(&iv.status_item, &iv.menu);
 
@@ -451,6 +464,8 @@ impl Controller {
         self.shared().collector.wake();
         self.shared().ai.wake();
         self.update_ui();
+        // 시스템 설정에서 바뀌었을 수 있으므로 열 때마다 다시 읽는다.
+        self.refresh_login_item();
 
         // 메뉴가 열려 있는 동안에만 1초 갱신 타이머를 돌린다 (닫혀 있을 땐 메인 스레드를 깨우지 않음).
         let iv = self.ivars();
@@ -458,6 +473,54 @@ impl Controller {
             let t = appkit::add_timer(1.0, self.target(), sel!(refreshMenu:), true, appkit::COMMON_MODES);
             *iv.refresh_timer.borrow_mut() = Some(t);
         }
+    }
+
+    /// "로그인 시 자동 실행" 항목의 체크/문구를 현재 상태에 맞춘다.
+    fn refresh_login_item(&self) {
+        use appkit::LoginItemStatus as S;
+        let iv = self.ivars();
+        let item = &iv.login_item;
+        const LABEL: &str = "로그인 시 자동 실행";
+
+        let status = appkit::login_item_status();
+        if status == S::Unsupported {
+            // macOS 12 이하
+            appkit::set_hidden(item, true);
+            return;
+        }
+        appkit::set_hidden(item, false);
+
+        if !appkit::running_from_app_bundle() {
+            appkit::set_title(item, &format!("{LABEL} (RunCat.app 으로 실행 시 사용 가능)"));
+            appkit::set_checked(item, false);
+            appkit::set_enabled(item, false);
+            return;
+        }
+        appkit::set_enabled(item, true);
+        appkit::set_checked(item, status == S::Enabled);
+        let title = match (status, iv.login_item_error.get()) {
+            (_, Some(err)) => format!("{LABEL} ({err})"),
+            (S::RequiresApproval, None) => format!("{LABEL} (시스템 설정에서 허용 필요)"),
+            _ => LABEL.to_string(),
+        };
+        appkit::set_title(item, &title);
+    }
+
+    fn toggle_login_item(&self) {
+        use appkit::LoginItemStatus as S;
+        let iv = self.ivars();
+        let status = appkit::login_item_status();
+        let enable = !matches!(status, S::Enabled | S::RequiresApproval);
+        let ok = appkit::set_login_item(enable);
+        iv.login_item_error.set(match (ok, enable) {
+            (true, _) => None,
+            (false, true) => Some("등록 실패 — 앱을 /Applications 로 옮긴 뒤 다시 시도"),
+            (false, false) => Some("해제 실패"),
+        });
+        if enable && ok && appkit::login_item_status() == S::RequiresApproval {
+            appkit::open_login_items_settings();
+        }
+        self.refresh_login_item();
     }
 
     fn menu_did_close(&self) {

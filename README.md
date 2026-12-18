@@ -63,8 +63,18 @@ cargo run --release            # 바로 실행 (터미널에 붙어서 동작)
 open target/release/RunCat.app
 ```
 
-로그인 시 자동 실행하려면 `RunCat.app`을 `/Applications`로 옮긴 뒤
-시스템 설정 → 일반 → 로그인 항목에 추가하세요.
+### 로그인 시 자동 실행
+
+1. `./scripts/bundle.sh`로 만든 `RunCat.app`을 `/Applications`로 옮기고 실행합니다.
+2. 메뉴에서 **로그인 시 자동 실행**을 체크합니다 (macOS 13 이상).
+   - macOS가 허용을 요구하면 시스템 설정 → 일반 → 로그인 항목이 자동으로 열립니다. 거기서 RunCat을 켜 주세요.
+   - `cargo run`처럼 `.app` 밖에서 실행하면 이 항목은 비활성화됩니다.
+   - 앱 위치를 옮기면 체크를 해제했다가 다시 체크하세요.
+
+### 중복 실행 방지
+
+이미 실행 중일 때 다시 실행하면 "이미 실행 중" 안내만 띄우고 종료합니다
+(`.app`과 `cargo run` 모두 해당. 사용자별 `$TMPDIR/runcat-rust.lock` 잠금 파일 사용, 앱이 비정상 종료돼도 잠금은 자동 해제).
 
 ## 프로젝트 구조
 

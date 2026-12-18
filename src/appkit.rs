@@ -6,11 +6,15 @@
 #![allow(unused_unsafe)]
 
 use objc2::rc::{Allocated, Retained};
-use objc2::runtime::{AnyObject, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Sel};
 use objc2::{class, msg_send, Encode, Encoding, RefEncode};
 use objc2_foundation::{NSData, NSRange, NSString};
 
 #[link(name = "AppKit", kind = "framework")]
+extern "C" {}
+
+// SMAppService (로그인 항목). 클래스는 macOS 13+ 에만 있어 런타임에 확인한다.
+#[link(name = "ServiceManagement", kind = "framework")]
 extern "C" {}
 
 pub type Id = Retained<AnyObject>;
@@ -268,5 +272,101 @@ pub fn observe_workspace(target: &AnyObject, selector: Sel, name: &str) {
             name: &*ns_string(name),
             object: None::<&AnyObject>
         ];
+    }
+}
+
+pub fn set_title(item: &AnyObject, title: &str) {
+    let _: () = unsafe { msg_send![item, setTitle: &*ns_string(title)] };
+}
+
+pub fn set_enabled(item: &AnyObject, enabled: bool) {
+    let _: () = unsafe { msg_send![item, setEnabled: enabled] };
+}
+
+/// 메뉴 항목 체크 표시 (NSControlStateValueOn = 1, Off = 0).
+pub fn set_checked(item: &AnyObject, on: bool) {
+    let _: () = unsafe { msg_send![item, setState: if on { 1isize } else { 0isize }] };
+}
+
+pub fn set_action(item: &AnyObject, action: Sel, target: &AnyObject) {
+    unsafe {
+        let _: () = msg_send![item, setAction: action];
+        let _: () = msg_send![item, setTarget: target];
+    }
+}
+
+/// 경고창을 띄우고 닫힐 때까지 기다린다.
+pub fn show_alert(app: &AnyObject, message: &str, info: &str) {
+    unsafe {
+        let _: () = msg_send![app, activateIgnoringOtherApps: true];
+        let alloc: Allocated<AnyObject> = msg_send![class!(NSAlert), alloc];
+        let alert: Id = msg_send![alloc, init];
+        let _: () = msg_send![&*alert, setMessageText: &*ns_string(message)];
+        let _: () = msg_send![&*alert, setInformativeText: &*ns_string(info)];
+        let _: isize = msg_send![&*alert, runModal];
+    }
+}
+
+/// 실행 파일이 .app 번들 안에서 실행 중인지.
+pub fn running_from_app_bundle() -> bool {
+    unsafe {
+        let bundle: Option<Id> = msg_send![class!(NSBundle), mainBundle];
+        let Some(bundle) = bundle else { return false };
+        let path: Option<Retained<NSString>> = msg_send![&*bundle, bundlePath];
+        path.is_some_and(|p| p.to_string().ends_with(".app"))
+    }
+}
+
+// ── 로그인 시 자동 실행 (SMAppService.mainAppService, macOS 13+) ─────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginItemStatus {
+    /// macOS 12 이하 (SMAppService 없음)
+    Unsupported,
+    NotRegistered,
+    Enabled,
+    /// 등록됐지만 시스템 설정 > 로그인 항목에서 사용자가 허용해야 함
+    RequiresApproval,
+    NotFound,
+}
+
+fn sm_app_service_class() -> Option<&'static AnyClass> {
+    AnyClass::get(c"SMAppService")
+}
+
+fn main_app_service() -> Option<Id> {
+    let cls = sm_app_service_class()?;
+    unsafe { msg_send![cls, mainAppService] }
+}
+
+pub fn login_item_status() -> LoginItemStatus {
+    let Some(svc) = main_app_service() else { return LoginItemStatus::Unsupported };
+    let status: isize = unsafe { msg_send![&*svc, status] };
+    match status {
+        1 => LoginItemStatus::Enabled,
+        2 => LoginItemStatus::RequiresApproval,
+        3 => LoginItemStatus::NotFound,
+        _ => LoginItemStatus::NotRegistered,
+    }
+}
+
+/// 등록/해제. 성공하면 true.
+pub fn set_login_item(enabled: bool) -> bool {
+    let Some(svc) = main_app_service() else { return false };
+    // NSError** 자리에 NULL 을 넘긴다 (오류 객체는 쓰지 않음).
+    let no_error = std::ptr::null_mut::<*mut AnyObject>();
+    unsafe {
+        if enabled {
+            msg_send![&*svc, registerAndReturnError: no_error]
+        } else {
+            msg_send![&*svc, unregisterAndReturnError: no_error]
+        }
+    }
+}
+
+/// 시스템 설정 > 일반 > 로그인 항목 열기.
+pub fn open_login_items_settings() {
+    if let Some(cls) = sm_app_service_class() {
+        let _: () = unsafe { msg_send![cls, openSystemSettingsLoginItems] };
     }
 }
