@@ -125,7 +125,8 @@ impl Smc {
         Ok(out)
     }
 
-    fn read_key(conn: io_connect_t, key: &str) -> Result<Vec<u8>, ReadErr> {
+    /// (값 바이트, 데이터 타입 4글자 코드)
+    fn read_key(conn: io_connect_t, key: &str) -> Result<(Vec<u8>, u32), ReadErr> {
         let info_req = SmcParam { key: key_code(key), data8: K_SMC_GET_KEY_INFO, ..Default::default() };
         let info = Self::call(conn, &info_req)?;
         let size = info.key_info.data_size.min(32);
@@ -136,11 +137,16 @@ impl Smc {
             ..Default::default()
         };
         let out = Self::call(conn, &read_req)?;
-        Ok(out.bytes[..size as usize].to_vec())
+        Ok((out.bytes[..size as usize].to_vec(), info.key_info.data_type))
     }
 
-    /// Apple Silicon SMC 팬 값: little-endian IEEE754 float ("flt ").
-    fn as_f32(raw: &[u8]) -> Option<f64> {
+    /// 팬 RPM 값 해석.
+    /// - Apple Silicon: "flt " little-endian IEEE754 float
+    /// - Intel: "fpe2" big-endian 16비트 고정소수점 (하위 2비트가 소수부)
+    fn as_rpm((raw, ty): (Vec<u8>, u32)) -> Option<f64> {
+        if ty == key_code("fpe2") && raw.len() >= 2 {
+            return Some(u16::from_be_bytes([raw[0], raw[1]]) as f64 / 4.0);
+        }
         (raw.len() >= 4).then(|| f32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) as f64)
     }
 
@@ -148,7 +154,7 @@ impl Smc {
     pub fn fans(&mut self) -> Vec<Fan> {
         let Some(mut conn) = self.get_conn() else { return Vec::new() };
         let num = match Self::read_key(conn, "FNum") {
-            Ok(v) => v,
+            Ok((v, _)) => v,
             Err(ReadErr::NoKey) => return Vec::new(),
             Err(ReadErr::Kernel) => {
                 // 연결이 끊긴 경우 1회 재연결
@@ -156,7 +162,7 @@ impl Smc {
                 let Some(c) = self.get_conn() else { return Vec::new() };
                 conn = c;
                 match Self::read_key(conn, "FNum") {
-                    Ok(v) => v,
+                    Ok((v, _)) => v,
                     Err(_) => return Vec::new(),
                 }
             }
@@ -164,9 +170,12 @@ impl Smc {
         let n = num.first().copied().unwrap_or(0);
         (0..n)
             .map(|i| {
-                let rpm = Self::read_key(conn, &format!("F{i}Ac")).ok().and_then(|r| Self::as_f32(&r)).unwrap_or(0.0);
-                let max_rpm =
-                    Self::read_key(conn, &format!("F{i}Mx")).ok().and_then(|r| Self::as_f32(&r)).unwrap_or(6000.0);
+                let rpm = Self::read_key(conn, &format!("F{i}Ac")).ok().and_then(Self::as_rpm).unwrap_or(0.0);
+                let max_rpm = Self::read_key(conn, &format!("F{i}Mx"))
+                    .ok()
+                    .and_then(Self::as_rpm)
+                    .filter(|m| *m > 0.0)
+                    .unwrap_or(6000.0);
                 Fan { rpm, max_rpm }
             })
             .collect()

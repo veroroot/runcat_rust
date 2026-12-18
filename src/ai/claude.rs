@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use super::http::{get_json, num};
 use super::time::{now_unix, parse_timestamp};
-use super::{FetchError, FetchResult, Provider};
+use super::{run_command, FetchError, FetchResult, Provider};
 use crate::state::{ProviderUsage, UsageBar};
 
 const KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
@@ -27,6 +27,8 @@ const BETA: &str = "oauth-2025-04-20";
 const KEYCHAIN_BACKOFF: Duration = Duration::from_secs(24 * 60 * 60);
 /// security 의 errSecItemNotFound 종료 코드
 const SECURITY_NOT_FOUND: i32 = 44;
+/// Keychain 허용 대화상자에 응답하지 않으면 이 시간 뒤 포기 (거부로 간주)
+const KEYCHAIN_TIMEOUT: Duration = Duration::from_secs(120);
 
 struct Creds {
     token: String,
@@ -53,11 +55,12 @@ enum KeychainRead {
 }
 
 fn read_keychain() -> KeychainRead {
-    let out = Command::new("/usr/bin/security")
-        .args(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"])
-        .output();
+    let out = run_command(
+        Command::new("/usr/bin/security").args(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"]),
+        KEYCHAIN_TIMEOUT,
+    );
     match out {
-        Ok(o) if o.status.success() => {
+        Some(o) if o.status.success() => {
             let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
             if s.is_empty() {
                 KeychainRead::NotFound
@@ -65,7 +68,7 @@ fn read_keychain() -> KeychainRead {
                 KeychainRead::Found(s)
             }
         }
-        Ok(o) if o.status.code() == Some(SECURITY_NOT_FOUND) => KeychainRead::NotFound,
+        Some(o) if o.status.code() == Some(SECURITY_NOT_FOUND) => KeychainRead::NotFound,
         _ => KeychainRead::Denied,
     }
 }

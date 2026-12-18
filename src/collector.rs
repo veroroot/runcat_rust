@@ -230,6 +230,7 @@ impl Collector {
 
 /// 수집 스레드 진입점. 한 회차에서 패닉이 나도 루프는 계속된다.
 pub fn run(shared: Arc<Shared>) {
+    crate::ffi::set_current_thread_utility_qos();
     let mut collector = Collector::new();
     loop {
         let interval = match catch_unwind(AssertUnwindSafe(|| collector.tick(&shared))) {

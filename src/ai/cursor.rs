@@ -10,12 +10,13 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::Duration;
 
 use serde_json::Value;
 
 use super::http::{get_json, num};
 use super::time::{now_unix, parse_timestamp};
-use super::{FetchError, FetchResult, Provider};
+use super::{run_command, FetchError, FetchResult, Provider};
 use crate::state::{ProviderUsage, UsageBar};
 
 const USAGE_URL: &str = "https://cursor.com/api/usage-summary";
@@ -30,12 +31,14 @@ fn db_path() -> Option<PathBuf> {
 /// macOS 기본 sqlite3 로 읽기 전용 조회 (Cursor 가 실행 중이어도 안전).
 fn read_token() -> Result<String, FetchError> {
     let db = db_path().filter(|p| p.exists()).ok_or(FetchError::NotConfigured)?;
-    let out = Command::new("/usr/bin/sqlite3")
-        .arg("-readonly")
-        .arg(&db)
-        .arg("SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken' LIMIT 1;")
-        .output()
-        .map_err(|_| FetchError::Transient("sqlite3 실행 실패".into()))?;
+    let out = run_command(
+        Command::new("/usr/bin/sqlite3")
+            .arg("-readonly")
+            .arg(&db)
+            .arg("SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken' LIMIT 1;"),
+        Duration::from_secs(5),
+    )
+    .ok_or_else(|| FetchError::Transient("Cursor DB 읽기 시간 초과".into()))?;
     if !out.status.success() {
         return Err(FetchError::Transient("Cursor DB 읽기 실패".into()));
     }

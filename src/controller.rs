@@ -2,7 +2,7 @@
 //!
 //! - 애니메이션 타이머: 기본 런루프 모드 전용 (메뉴가 열려 추적 모드일 땐 멈춤),
 //!   부하에 따라 간격이 바뀌므로 1회성 타이머를 매번 재등록한다.
-//! - 메뉴 갱신 타이머: 1초 주기, common 모드 (메뉴가 열려 있어도 동작).
+//! - 메뉴 갱신 타이머: 메뉴가 열려 있는 동안만 1초 주기, common 모드 (메뉴 추적 중에도 동작).
 //! - NSMenuDelegate 로 우리 메뉴의 열림/닫힘만 감지.
 
 use std::cell::{Cell, RefCell};
@@ -257,6 +257,7 @@ pub struct Ivars {
     frame_idx: Cell<usize>,
     anim_interval: Cell<f64>,
     anim_timer: RefCell<Option<Id>>,
+    refresh_timer: RefCell<Option<Id>>,
     items: Items,
     styles: Styles,
 }
@@ -296,7 +297,7 @@ define_class!(
 
         #[unsafe(method(menuDidClose:))]
         fn on_menu_did_close(&self, _menu: &AnyObject) {
-            guard(|| self.shared().lock().menu_open = false);
+            guard(|| self.menu_did_close());
         }
 
         // NSWorkspace 알림
@@ -328,6 +329,7 @@ impl Controller {
             frame_idx: Cell::new(0),
             anim_interval: Cell::new(0.5),
             anim_timer: RefCell::new(None),
+            refresh_timer: RefCell::new(None),
             items: Items::new(),
             styles: Styles::new(),
         };
@@ -377,7 +379,6 @@ impl Controller {
             appkit::observe_workspace(self.target(), sel, name);
         }
 
-        appkit::add_timer(1.0, self.target(), sel!(refreshMenu:), true, appkit::COMMON_MODES);
         self.schedule_animation(0.1);
     }
 
@@ -450,9 +451,28 @@ impl Controller {
         self.shared().collector.wake();
         self.shared().ai.wake();
         self.update_ui();
+
+        // 메뉴가 열려 있는 동안에만 1초 갱신 타이머를 돌린다 (닫혀 있을 땐 메인 스레드를 깨우지 않음).
+        let iv = self.ivars();
+        if iv.refresh_timer.borrow().is_none() {
+            let t = appkit::add_timer(1.0, self.target(), sel!(refreshMenu:), true, appkit::COMMON_MODES);
+            *iv.refresh_timer.borrow_mut() = Some(t);
+        }
+    }
+
+    fn menu_did_close(&self) {
+        self.shared().lock().menu_open = false;
+        if let Some(t) = self.ivars().refresh_timer.borrow_mut().take() {
+            appkit::invalidate_timer(&t);
+        }
     }
 
     fn update_ui(&self) {
+        // 메뉴 추적 루프 안에서 1초마다 불리므로 임시 Cocoa 객체가 쌓이지 않게 풀을 둔다.
+        objc2::rc::autoreleasepool(|_| self.update_ui_inner());
+    }
+
+    fn update_ui_inner(&self) {
         let snapshot: State = self.shared().lock().clone();
         let iv = self.ivars();
         if let Some(png) = graph::render_png(&snapshot.history) {

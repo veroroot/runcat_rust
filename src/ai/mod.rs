@@ -12,6 +12,8 @@ mod cursor;
 mod http;
 pub mod time;
 
+use std::io::Read;
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -43,8 +45,41 @@ trait Provider: Send {
 const OK_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const RETRY_INTERVAL: Duration = Duration::from_secs(2 * 60);
 const IDLE_INTERVAL: Duration = Duration::from_secs(10 * 60);
-/// 메뉴를 열었을 때, 마지막 시도가 이보다 오래됐으면 즉시 다시 조회
-const MENU_OPEN_REFRESH: Duration = Duration::from_secs(60);
+/// 메뉴를 열었을 때, 마지막 시도가 이보다 오래됐으면 즉시 다시 조회.
+/// 메뉴를 자주 열어도 서비스에 요청이 몰리지 않도록 (Claude 는 429 를 자주 준다) 2분으로 둔다.
+const MENU_OPEN_REFRESH: Duration = Duration::from_secs(2 * 60);
+
+pub(crate) struct CmdOutput {
+    pub status: ExitStatus,
+    pub stdout: Vec<u8>,
+}
+
+/// 외부 명령을 시간 제한을 두고 실행한다. 시간이 지나면 종료시키고 None.
+/// (`security` 가 Keychain 대화상자에서 응답을 기다리며 스레드를 무한정 붙잡는 것을 막는다.)
+pub(crate) fn run_command(cmd: &mut Command, timeout: Duration) -> Option<CmdOutput> {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    // 파이프 버퍼가 차서 자식이 멈추지 않도록 stdout 은 별도 스레드에서 읽는다.
+    let mut out = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = out.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let stdout = reader.join().unwrap_or_default();
+    Some(CmdOutput { status: status?, stdout })
+}
 
 struct Slot {
     provider: Box<dyn Provider>,
@@ -86,6 +121,7 @@ fn keep_stale(prev: &AiStatus, msg: String) -> AiStatus {
 
 /// AI 사용량 조회 스레드 진입점.
 pub fn run(shared: Arc<Shared>) {
+    crate::ffi::set_current_thread_utility_qos();
     let now = Instant::now();
     let providers: [Box<dyn Provider>; 3] =
         [Box::new(claude::Claude::new()), Box::new(codex::Codex), Box::new(cursor::Cursor)];
@@ -119,14 +155,19 @@ pub fn run(shared: Arc<Shared>) {
             }
         }
 
-        // 다음 예정 시각까지 대기 (메뉴가 열리면 즉시 깨어남)
+        // 다음 예정 시각까지 대기 (메뉴가 열리거나 화면이 켜지면 즉시 깨어남).
+        // 화면이 꺼져 있으면 예정 시각이 지났어도 조회하지 않으므로 길게 잔다.
         let now = Instant::now();
-        let wait = slots
+        let wait = if screen_off {
+            OK_INTERVAL
+        } else {
+            slots
             .iter()
             .map(|s| s.next_at.saturating_duration_since(now))
             .min()
             .unwrap_or(OK_INTERVAL)
-            .clamp(Duration::from_secs(1), OK_INTERVAL);
+            .clamp(Duration::from_secs(1), OK_INTERVAL)
+        };
         shared.ai.wait(wait.as_secs_f64());
     }
 }

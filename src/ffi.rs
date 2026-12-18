@@ -109,6 +109,16 @@ extern "C" {
 extern "C" {
     /// `mach_task_self()` 는 C 에서 이 전역변수를 읽는 매크로다.
     pub static mach_task_self_: mach_port_t;
+    fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+}
+
+const QOS_CLASS_UTILITY: u32 = 0x11;
+
+/// 백그라운드 스레드를 utility QoS 로: Apple Silicon 에서 효율(E) 코어 위주로 스케줄되어 전력을 아낀다.
+pub fn set_current_thread_utility_qos() {
+    unsafe {
+        pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+    }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────
