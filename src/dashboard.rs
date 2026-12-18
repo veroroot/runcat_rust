@@ -189,7 +189,7 @@ impl Dashboard {
                     appkit::set_label_color(&row.value, self.tone_color(s.cpu));
                     let mut parts = vec![temp(s.thermal.cpu_temp)];
                     if let Some(f) = s.fans.first() {
-                        parts.push((if crate::i18n::ko() { format!("팬 {} RPM", thousands(f.rpm.round().max(0.0) as u64)) } else { format!("Fan {} RPM", thousands(f.rpm.round().max(0.0) as u64)) }));
+                        parts.push(crate::tr!("팬 {} RPM", "Fan {} RPM", thousands(f.rpm.round().max(0.0) as u64)));
                     }
                     parts.retain(|p| !p.is_empty());
                     appkit::set_label_text(&row.detail, &parts.join(" · "));

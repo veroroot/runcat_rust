@@ -77,7 +77,7 @@ impl ChargerCache {
         };
         let remain = if b.plugged {
             if watts > 0 {
-                (if crate::i18n::ko() { format!("충전 중: {watts}W") } else { format!("Charging: {watts}W") })
+                crate::tr!("충전 중: {watts}W", "Charging: {watts}W")
             } else {
                 crate::i18n::t("충전 중", "Charging").to_string()
             }
@@ -85,7 +85,7 @@ impl ChargerCache {
             match b.secs_left {
                 Some(secs) => {
                     let mins = secs / 60;
-                    (if crate::i18n::ko() { format!("{}시간 {}분 남음", mins / 60, mins % 60) } else { format!("{}h {}m left", mins / 60, mins % 60) })
+                    crate::tr!("{}시간 {}분 남음", "{}h {}m left", mins / 60, mins % 60)
                 }
                 None => "--".to_string(),
             }

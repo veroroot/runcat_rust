@@ -169,14 +169,14 @@ impl AlertTracker {
 
             if let Some(threshold) = crossed.filter(|t| *t > entry.1) {
                 entry.1 = threshold;
-                let mut body = (if crate::i18n::ko() { format!("{} 한도 {:.0}% 사용", bar.label, bar.pct) } else { format!("{} limit {:.0}% used", bar.label, bar.pct) });
+                let mut body = crate::tr!("{} 한도 {:.0}% 사용", "{} limit {:.0}% used", bar.label, bar.pct);
                 if let Some(r) = bar.reset_at {
                     body.push_str(&format!(" · {}", reset_in(r)));
                 }
                 let title = if threshold >= 95.0 {
-                    (if crate::i18n::ko() { format!("{provider} 사용량 거의 소진") } else { format!("{provider} usage almost exhausted") })
+                    crate::tr!("{provider} 사용량 거의 소진", "{provider} usage almost exhausted")
                 } else {
-                    (if crate::i18n::ko() { format!("{provider} 사용량 {threshold:.0}% 초과") } else { format!("{provider} usage over {threshold:.0}%") })
+                    crate::tr!("{provider} 사용량 {threshold:.0}% 초과", "{provider} usage over {threshold:.0}%")
                 };
                 alerts.push(Alert { title, body, url: usage_url(provider).map(str::to_string) });
             }
@@ -217,7 +217,7 @@ impl SystemAlerts {
         }
         self.battery_alerted = Some(crossed);
         Some(Alert {
-            title: (if crate::i18n::ko() { format!("배터리 {pct:.0}% 남음") } else { format!("Battery {pct:.0}% left") }),
+            title: crate::tr!("배터리 {pct:.0}% 남음", "Battery {pct:.0}% left"),
             body: crate::i18n::t("전원 어댑터를 연결하세요.", "Connect the power adapter.").into(),
             url: None,
         })
@@ -235,8 +235,8 @@ impl SystemAlerts {
         }
         self.hot_alerted_at = Some(now);
         Some(Alert {
-            title: (if crate::i18n::ko() { format!("CPU 온도 높음 ({cpu_temp:.0}°C)") } else { format!("CPU temperature high ({cpu_temp:.0}°C)") }),
-            body: (if crate::i18n::ko() { format!("{}분 넘게 {HOT_TEMP:.0}°C 이상입니다. 무거운 작업을 확인해 보세요.", HOT_SUSTAIN_SECS / 60) } else { format!("Above {HOT_TEMP:.0}°C for over {} minutes. Check for heavy workloads.", HOT_SUSTAIN_SECS / 60) }),
+            title: crate::tr!("CPU 온도 높음 ({cpu_temp:.0}°C)", "CPU temperature high ({cpu_temp:.0}°C)"),
+            body: crate::tr!("{}분 넘게 {HOT_TEMP:.0}°C 이상입니다. 무거운 작업을 확인해 보세요.", "Above {HOT_TEMP:.0}°C for over {} minutes. Check for heavy workloads.", HOT_SUSTAIN_SECS / 60),
             url: None,
         })
     }

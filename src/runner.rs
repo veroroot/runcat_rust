@@ -255,8 +255,8 @@ pub fn open_custom_folder() {
 /// 사용자 폴더의 PNG 프레임을 이름 순으로 읽는다. 실패하면 사용자에게 보여 줄 이유.
 pub fn load_custom_frames(height: f64) -> Result<Vec<Id>, String> {
     let dir = custom_dir().ok_or(crate::i18n::t("홈 폴더를 찾을 수 없습니다.", "Home folder not found."))?;
-    let hint = (if crate::i18n::ko() { format!("폴더: {}\n(메뉴 → 빠른 설정 → 러너 모양 → 사용자 이미지 폴더 열기… 의 사용법.txt 참고)", dir.display()) } else { format!("Folder: {}\n(see README.txt via Menu → Quick Settings → Runner → Open Custom Images Folder…)", dir.display()) });
-    let entries = std::fs::read_dir(&dir).map_err(|_| (if crate::i18n::ko() { format!("폴더가 없습니다.\n{hint}") } else { format!("The folder does not exist.\n{hint}") }))?;
+    let hint = crate::tr!("폴더: {}\n(메뉴 → 빠른 설정 → 러너 모양 → 사용자 이미지 폴더 열기… 의 사용법.txt 참고)", "Folder: {}\n(see README.txt via Menu → Quick Settings → Runner → Open Custom Images Folder…)", dir.display());
+    let entries = std::fs::read_dir(&dir).map_err(|_| crate::tr!("폴더가 없습니다.\n{hint}", "The folder does not exist.\n{hint}"))?;
     let mut paths: Vec<_> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) && p.is_file())
@@ -264,18 +264,18 @@ pub fn load_custom_frames(height: f64) -> Result<Vec<Id>, String> {
     paths.sort();
     if paths.len() < CUSTOM_MIN_FRAMES || paths.len() > CUSTOM_MAX_FRAMES {
         let n = paths.len();
-        return Err((if crate::i18n::ko() { format!("PNG 파일이 {n}장 있습니다. {CUSTOM_MIN_FRAMES} ~ {CUSTOM_MAX_FRAMES}장이 필요합니다.\n{hint}") } else { format!("Found {n} PNG files; {CUSTOM_MIN_FRAMES} to {CUSTOM_MAX_FRAMES} are required.\n{hint}") }));
+        return Err(crate::tr!("PNG 파일이 {n}장 있습니다. {CUSTOM_MIN_FRAMES} ~ {CUSTOM_MAX_FRAMES}장이 필요합니다.\n{hint}", "Found {n} PNG files; {CUSTOM_MIN_FRAMES} to {CUSTOM_MAX_FRAMES} are required.\n{hint}"));
     }
     let mut frames = Vec::with_capacity(paths.len());
     for p in &paths {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX);
         if size > CUSTOM_MAX_BYTES {
-            return Err((if crate::i18n::ko() { format!("{name} 이(가) 너무 큽니다 (512KB 이하).\n{hint}") } else { format!("{name} is too large (max 512KB).\n{hint}") }));
+            return Err(crate::tr!("{name} 이(가) 너무 큽니다 (512KB 이하).\n{hint}", "{name} is too large (max 512KB).\n{hint}"));
         }
-        let bytes = std::fs::read(p).map_err(|_| (if crate::i18n::ko() { format!("{name} 을(를) 읽을 수 없습니다.\n{hint}") } else { format!("Cannot read {name}.\n{hint}") }))?;
+        let bytes = std::fs::read(p).map_err(|_| crate::tr!("{name} 을(를) 읽을 수 없습니다.\n{hint}", "Cannot read {name}.\n{hint}"))?;
         let img = appkit::image_from_png(&bytes, None, Some(height), true)
-            .ok_or_else(|| (if crate::i18n::ko() { format!("{name} 은(는) 올바른 PNG 가 아닙니다.\n{hint}") } else { format!("{name} is not a valid PNG.\n{hint}") }))?;
+            .ok_or_else(|| crate::tr!("{name} 은(는) 올바른 PNG 가 아닙니다.\n{hint}", "{name} is not a valid PNG.\n{hint}"))?;
         frames.push(img);
     }
     Ok(frames)

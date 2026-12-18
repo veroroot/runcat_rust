@@ -106,7 +106,7 @@ fn usage(v: &Value) -> ProviderUsage {
                 reset_at: None,
                 extra: Some(format!("{} / {}", dollars(used), dollars(limit))),
             }),
-            None if used > 0.0 => notes.push((if crate::i18n::ko() { format!("On-demand 사용 {}", dollars(used)) } else { format!("On-demand used {}", dollars(used)) })),
+            None if used > 0.0 => notes.push(crate::tr!("On-demand 사용 {}", "On-demand used {}", dollars(used))),
             None => {}
         }
     }
