@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::ffi::CStr;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use crate::state::NetStats;
 
@@ -34,8 +34,12 @@ struct IfDataPrefix {
 #[derive(Default)]
 pub struct NetMeter {
     prev: HashMap<String, (u32, u32)>,
-    prev_time: Option<Instant>,
+    /// (단조 시각, 벽시계 시각)
+    prev_time: Option<(Instant, SystemTime)>,
 }
+
+/// 벽시계가 단조 시계보다 이만큼 더 흘렀으면 그 사이 잠자기가 있었던 것
+const SLEEP_GAP_SECS: f64 = 5.0;
 
 struct Snapshot {
     counters: HashMap<String, (u32, u32)>,
@@ -86,7 +90,7 @@ impl NetMeter {
 
     pub fn sample(&mut self) -> NetStats {
         let Some(snap) = snapshot() else { return NetStats::default() };
-        let now = Instant::now();
+        let now = (Instant::now(), SystemTime::now());
         let iface = snap
             .active
             .iter()
@@ -96,9 +100,13 @@ impl NetMeter {
             .unwrap_or_default();
 
         let mut stats = NetStats { iface, ..Default::default() };
-        if let Some(t0) = self.prev_time {
-            let dt = now.duration_since(t0).as_secs_f64();
-            if dt > 0.0 {
+        if let Some((mono0, wall0)) = self.prev_time {
+            let dt = now.0.duration_since(mono0).as_secs_f64();
+            let wall_dt = now.1.duration_since(wall0).map_or(0.0, |d| d.as_secs_f64());
+            // Instant 는 잠자기 동안 멈추지만 Power Nap 등으로 그 사이에도 트래픽이 쌓인다.
+            // 그대로 나누면 깨어난 직후 수백 MB/s 가 찍히므로, 잠자기를 걸친 구간은 버린다.
+            let slept = wall_dt - dt > SLEEP_GAP_SECS;
+            if dt > 0.0 && !slept {
                 let (mut up, mut down) = (0u64, 0u64);
                 for (name, &(o, i)) in &snap.counters {
                     if let Some(&(po, pi)) = self.prev.get(name) {

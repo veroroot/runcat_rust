@@ -16,7 +16,7 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 
 use crate::appkit::{self, Id, Size};
-use crate::format::{animation_interval, bar, compact_rate, label, rate, thousands, truncate_pad};
+use crate::format::{animation_interval, bar, compact_rate, label, pad_figure, rate, thousands, truncate_pad};
 use crate::ai::{self, time::reset_in};
 use crate::graph;
 use crate::notify;
@@ -685,7 +685,8 @@ impl Controller {
         {
             let s = self.shared().lock();
             let on = iv.bar_on.borrow();
-            let pct = |label: &str, v: f64| (label.to_string(), format!("{v:.0}%"), usage(v));
+            // 폭 고정: "  5%" ~ "100%", "  0K" ~ "1.2M" (메뉴 막대 흔들림 방지)
+            let pct = |label: &str, v: f64| (label.to_string(), pad_figure(&format!("{v:.0}%"), 4), usage(v));
             for (metric, _) in BAR_METRICS.iter().zip(on.iter()).filter(|(_, b)| **b) {
                 match *metric {
                     BarMetric::Cpu => parts.push(pct("CPU ", s.cpu)),
@@ -693,7 +694,11 @@ impl Controller {
                     BarMetric::Mem => parts.push(pct("MEM ", s.mem)),
                     BarMetric::Net => parts.push((
                         String::new(),
-                        format!("↓{} ↑{}", compact_rate(s.net.down_kb), compact_rate(s.net.up_kb)),
+                        format!(
+                            "↓{} ↑{}",
+                            pad_figure(&compact_rate(s.net.down_kb), 4),
+                            pad_figure(&compact_rate(s.net.up_kb), 4)
+                        ),
                         Tone::Normal,
                     )),
                     BarMetric::Ai(i) => {

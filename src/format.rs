@@ -38,6 +38,15 @@ pub fn rate(kb: f64) -> String {
     }
 }
 
+/// 숫자 폭 공백(U+2007)으로 왼쪽을 채워 글자 수를 맞춘다.
+/// 숫자 고정폭 글꼴에서 값이 바뀌어도 폭이 유지되어 메뉴 막대 아이콘들이 흔들리지 않는다.
+pub fn pad_figure(s: &str, width: usize) -> String {
+    let n = s.chars().count();
+    let mut out: String = std::iter::repeat('\u{2007}').take(width.saturating_sub(n)).collect();
+    out.push_str(s);
+    out
+}
+
 /// 메뉴 막대용 짧은 속도 표기 (KB/s 입력): "0K", "35K", "1.2M", "12M"
 pub fn compact_rate(kb: f64) -> String {
     let kb = kb.max(0.0);
@@ -94,5 +103,12 @@ mod tests {
         assert_eq!(compact_rate(1536.0), "1.5M");
         assert_eq!(compact_rate(20480.0), "20M");
         assert_eq!(compact_rate(-3.0), "0K");
+    }
+
+    #[test]
+    fn figure_padding() {
+        assert_eq!(pad_figure("5%", 4), "\u{2007}\u{2007}5%");
+        assert_eq!(pad_figure("100%", 4), "100%");
+        assert_eq!(pad_figure("12345", 4), "12345");
     }
 }
