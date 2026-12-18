@@ -290,14 +290,14 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 ## 릴리스 만들기
 
 1. `Cargo.toml` 의 `version` 을 올려 develop 에 반영하고, develop → main 으로 merge 합니다.
-2. main 에서 태그를 push 합니다. 태그는 `v` + Cargo.toml 버전이어야 합니다.
+2. GitHub → **Releases → Draft a new release** 에서 새 태그(`v` + Cargo.toml 버전, 예: `v0.3.0`, 대상 `main`)를 만들고
+   제목 · 노트를 써서 **Publish release** 를 누릅니다. 명령줄로는:
    ```bash
-   git checkout main && git pull
-   git tag v0.2.0
-   git push origin v0.2.0
+   gh release create v0.3.0 --target main --title "RunCat 0.3.0" --notes-file notes.md
    ```
 3. Actions 의 **Release** 워크플로가 Windows 설치 파일 · zip, macOS 유니버설 `.app` zip, `SHA256SUMS.txt` 를 만들어
-   GitHub Release 에 올립니다 (10분 안팎).
+   그 Release 에 올립니다 (10분 안팎). 노트는 그대로 둡니다.
+   태그만 push 하는 것으로는 워크플로가 돌지 않습니다 (Release 게시와 겹쳐 두 번 빌드되지 않도록).
 
 ## 프로젝트 구조
 
