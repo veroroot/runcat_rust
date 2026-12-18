@@ -19,6 +19,26 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
 | 네트워크 속도 | `getifaddrs` (AF_LINK `if_data`) |
 | Ollama 모델 · VRAM · 컨텍스트 · GPU 오프로드 · 아키텍처 | `localhost:11434/api/ps`, `/api/show` |
 | Ollama 프로세스 CPU/메모리 | 이름에 `ollama`가 들어간 프로세스 |
+| Claude / Codex / Cursor 사용량 | 각 앱의 로그인 토큰으로 사용량 API 조회 (아래 참고) |
+
+### AI 서비스 사용량 (Claude / OpenAI Codex / Cursor)
+
+각 앱에 로그인해 두면 메뉴에 사용량이 자동으로 표시됩니다. 로그인하지 않은 서비스는 메뉴에서 숨겨집니다.
+
+| 서비스 | 필요한 로그인 | 표시 내용 |
+|---|---|---|
+| Claude | Claude Code (`claude` → `/login`, Pro/Max 구독) | 5시간 · 주간(7d) · 주간 Opus/Sonnet 한도 사용률, 리셋까지 남은 시간 |
+| Codex | Codex CLI (`codex login`, ChatGPT 계정) | 5시간 · 주간 한도 사용률, 리셋까지 남은 시간, 크레딧 |
+| Cursor | Cursor 앱 로그인 | 이번 결제 주기 플랜 사용률, 사용 금액 / 한도, On-demand 사용액 |
+
+- 5분마다 조회하고, 메뉴를 열었을 때 마지막 조회가 1분 이상 지났으면 즉시 다시 조회합니다. 화면이 꺼져 있으면 조회하지 않습니다.
+- 각 앱이 저장해 둔 로그인 토큰을 **읽기만** 하고 갱신하지 않습니다(갱신하면 원래 앱의 로그인이 끊길 수 있음).
+  "토큰 만료"가 보이면 해당 앱(`claude`, `codex`, Cursor)을 한 번 실행하면 됩니다.
+- **Claude 첫 실행 시 macOS가 Keychain 접근 허용을 묻습니다** (`security`가 "Claude Code-credentials"에 접근).
+  "항상 허용"을 누르세요. "거부"를 누르면 24시간 동안(또는 RunCat 재시작 전까지) 다시 묻지 않습니다.
+- 토큰은 각 서비스의 공식 도메인(api.anthropic.com, chatgpt.com, cursor.com)으로만 전송되며 저장·기록하지 않습니다.
+- 세 API 모두 공개 문서가 없는 내부 엔드포인트라 서비스 쪽 변경으로 동작이 멈출 수 있습니다.
+- OpenAI **API 키**(종량제) 사용량은 조직 관리자 키가 필요해 지원하지 않습니다.
 
 색상 경고(70% 주황 / 85% 빨강, 온도 70/85°C, 배터리 20/10%, 충전 중 80% 이상 초록), 메뉴 닫힘 시 최소 수집,
 화면 꺼짐 시 절전 주기(애니메이션 5초 / 수집 15초), 배터리 사용 시 수집 주기 2초 등 전력 최적화도 그대로 옮겼습니다.
@@ -54,6 +74,8 @@ src/
   graph.rs         CPU/GPU 스파크라인 PNG 렌더링 (tiny-skia)
   format.rs        막대/숫자 포맷, 애니메이션 간격
   ffi.rs           CoreFoundation / IOKit FFI 선언과 헬퍼
+  ai/              Claude / Codex / Cursor 사용량 조회 스레드
+    claude.rs codex.rs cursor.rs http.rs time.rs
   metrics/
     gpu.rs smc.rs thermal.rs battery.rs disk.rs network.rs process.rs ollama.rs
 assets/            고양이 프레임 PNG, AppIcon.icns (원본에서 복사)

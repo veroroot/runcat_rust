@@ -1,0 +1,172 @@
+//! Claude (Claude Code 로그인) 사용량: 5시간 / 주간 한도 사용률.
+//!
+//! 토큰 위치: macOS Keychain "Claude Code-credentials" (없으면 ~/.claude/.credentials.json)
+//!   { "claudeAiOauth": { "accessToken", "expiresAt"(ms), "subscriptionType", "rateLimitTier", ... } }
+//! API: GET https://api.anthropic.com/api/oauth/usage  (anthropic-beta: oauth-2025-04-20)
+//!   { "five_hour": {"utilization": 42.0, "resets_at": "..."}, "seven_day": {...}, ... }
+//!
+//! Keychain 은 Apple 서명된 `/usr/bin/security` 로 읽는다. 처음 한 번 macOS 가 접근 허용을 묻는데,
+//! "항상 허용"을 누르면 RunCat 을 다시 빌드해도 다시 묻지 않는다 (앱 서명과 무관).
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use super::http::{get_json, num};
+use super::time::{now_unix, parse_timestamp};
+use super::{FetchError, FetchResult, Provider};
+use crate::state::{ProviderUsage, UsageBar};
+
+const KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
+const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
+const BETA: &str = "oauth-2025-04-20";
+/// Keychain 접근이 거부되면 이 시간 동안 다시 묻지 않는다 (대화상자 반복 방지).
+/// 다시 시도하려면 RunCat 을 재시작하면 된다.
+const KEYCHAIN_BACKOFF: Duration = Duration::from_secs(24 * 60 * 60);
+/// security 의 errSecItemNotFound 종료 코드
+const SECURITY_NOT_FOUND: i32 = 44;
+
+struct Creds {
+    token: String,
+    expires_at_ms: Option<i64>,
+    plan: Option<String>,
+}
+
+impl Creds {
+    fn expired(&self) -> bool {
+        // 1분 여유
+        self.expires_at_ms.is_some_and(|ms| ms / 1000 <= now_unix() + 60)
+    }
+}
+
+pub struct Claude {
+    creds: Option<Creds>,
+    keychain_blocked_until: Option<Instant>,
+}
+
+enum KeychainRead {
+    Found(String),
+    NotFound,
+    Denied,
+}
+
+fn read_keychain() -> KeychainRead {
+    let out = Command::new("/usr/bin/security")
+        .args(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"])
+        .output();
+    match out {
+        Ok(o) if o.status.success() => {
+            let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if s.is_empty() {
+                KeychainRead::NotFound
+            } else {
+                KeychainRead::Found(s)
+            }
+        }
+        Ok(o) if o.status.code() == Some(SECURITY_NOT_FOUND) => KeychainRead::NotFound,
+        _ => KeychainRead::Denied,
+    }
+}
+
+fn credentials_file() -> Option<PathBuf> {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))?;
+    Some(dir.join(".credentials.json"))
+}
+
+/// subscriptionType / rateLimitTier → "Max 20x", "Pro" 등.
+fn plan_name(oauth: &Value) -> Option<String> {
+    let sub = oauth.get("subscriptionType").and_then(Value::as_str).filter(|s| !s.is_empty())?;
+    let mut name: String = sub.chars().take(1).flat_map(char::to_uppercase).chain(sub.chars().skip(1)).collect();
+    let tier = oauth.get("rateLimitTier").and_then(Value::as_str).unwrap_or("");
+    if let Some(mult) = tier.rsplit('_').next().filter(|m| m.ends_with('x') && m[..m.len() - 1].parse::<u32>().is_ok()) {
+        name = format!("{name} {mult}");
+    }
+    Some(name)
+}
+
+fn parse_creds(json: &str) -> Option<Creds> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let oauth = v.get("claudeAiOauth")?;
+    let token = oauth.get("accessToken")?.as_str().filter(|t| !t.is_empty())?.to_string();
+    Some(Creds { token, expires_at_ms: num(oauth.get("expiresAt")).map(|n| n as i64), plan: plan_name(oauth) })
+}
+
+impl Claude {
+    pub fn new() -> Self {
+        Self { creds: None, keychain_blocked_until: None }
+    }
+
+    fn load_creds(&mut self) -> Option<Creds> {
+        let keychain_allowed = self.keychain_blocked_until.map_or(true, |t| Instant::now() >= t);
+        if keychain_allowed {
+            match read_keychain() {
+                KeychainRead::Found(json) => {
+                    if let Some(c) = parse_creds(&json) {
+                        return Some(c);
+                    }
+                }
+                KeychainRead::NotFound => {}
+                KeychainRead::Denied => self.keychain_blocked_until = Some(Instant::now() + KEYCHAIN_BACKOFF),
+            }
+        }
+        let json = std::fs::read_to_string(credentials_file()?).ok()?;
+        parse_creds(&json)
+    }
+
+    fn usage(v: &Value) -> ProviderUsage {
+        let mut bars = Vec::new();
+        for (key, label) in [
+            ("five_hour", "5h"),
+            ("seven_day", "7d"),
+            ("seven_day_opus", "7d Opus"),
+            ("seven_day_sonnet", "7d Sonnet"),
+        ] {
+            let Some(w) = v.get(key).filter(|w| w.is_object()) else { continue };
+            let Some(pct) = num(w.get("utilization")) else { continue };
+            bars.push(UsageBar {
+                label: label.into(),
+                pct,
+                reset_at: w.get("resets_at").and_then(Value::as_str).and_then(parse_timestamp),
+                extra: None,
+            });
+        }
+        if let Some(extra) = v.get("extra_usage").filter(|e| e.get("is_enabled").and_then(Value::as_bool) == Some(true)) {
+            if let Some(pct) = num(extra.get("utilization")) {
+                bars.push(UsageBar { label: "Extra".into(), pct, reset_at: None, extra: None });
+            }
+        }
+        ProviderUsage { bars, ..Default::default() }
+    }
+}
+
+impl Provider for Claude {
+    fn fetch(&mut self) -> FetchResult {
+        if self.creds.as_ref().map_or(true, Creds::expired) {
+            self.creds = self.load_creds();
+        }
+        let Some(creds) = &self.creds else { return Err(FetchError::NotConfigured) };
+        if creds.expired() {
+            return Err(FetchError::Auth("토큰 만료 — claude 를 실행하면 갱신됩니다".into()));
+        }
+
+        let plan = creds.plan.clone();
+        let auth = format!("Bearer {}", creds.token);
+        let result = get_json(
+            USAGE_URL,
+            &[("Authorization", auth.as_str()), ("anthropic-beta", BETA), ("User-Agent", "claude-code/2.1.0")],
+        );
+        match result {
+            Ok(v) => Ok(ProviderUsage { plan, ..Self::usage(&v) }),
+            Err(FetchError::Auth(_)) => {
+                // 다음 회차에 저장소에서 새 토큰을 다시 읽는다.
+                self.creds = None;
+                Err(FetchError::Auth("인증 실패 — claude 에서 다시 로그인하세요".into()))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}

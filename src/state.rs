@@ -106,6 +106,36 @@ impl History {
     }
 }
 
+/// 한도 하나 (예: Claude 5시간 창).
+#[derive(Clone, Default, Debug)]
+pub struct UsageBar {
+    pub label: String,
+    /// 사용률 0~100
+    pub pct: f64,
+    /// 리셋 시각 (unix 초)
+    pub reset_at: Option<i64>,
+    /// 부가 정보 (예: "$7.00 / $20.00")
+    pub extra: Option<String>,
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct ProviderUsage {
+    pub plan: Option<String>,
+    pub bars: Vec<UsageBar>,
+    pub notes: Vec<String>,
+    /// 마지막 조회가 실패해 이전 값을 보여주는 중
+    pub stale: bool,
+}
+
+#[derive(Clone, Default, Debug)]
+pub enum AiStatus {
+    /// 로그인 정보 없음 → 메뉴에서 숨김
+    #[default]
+    NotConfigured,
+    Ok(ProviderUsage),
+    Error(String),
+}
+
 #[derive(Clone, Default, Debug)]
 pub struct State {
     pub cpu: f64,
@@ -121,43 +151,55 @@ pub struct State {
     pub ollama_details: Option<OllamaDetails>,
     pub ollama_proc: Option<OllamaProc>,
     pub history: History,
+    /// AI 서비스 사용량 (`ai::PROVIDERS` 순서)
+    pub ai: [AiStatus; 3],
 
     pub menu_open: bool,
     pub menu_just_opened: bool,
     pub needs_update: bool,
 }
 
+/// threading.Event 와 같은 깨우기 신호.
+#[derive(Default)]
+pub struct Signal {
+    flag: Mutex<bool>,
+    cv: Condvar,
+}
+
+impl Signal {
+    pub fn wake(&self) {
+        let mut f = self.flag.lock().unwrap_or_else(|e| e.into_inner());
+        *f = true;
+        self.cv.notify_all();
+    }
+
+    /// 최대 `secs` 초 대기하거나 wake() 될 때까지 대기 (Event.wait + clear).
+    pub fn wait(&self, secs: f64) {
+        let mut f = self.flag.lock().unwrap_or_else(|e| e.into_inner());
+        if !*f {
+            f = self
+                .cv
+                .wait_timeout(f, Duration::from_secs_f64(secs))
+                .map(|(g, _)| g)
+                .unwrap_or_else(|e| e.into_inner().0);
+        }
+        *f = false;
+    }
+}
+
 #[derive(Default)]
 pub struct Shared {
     pub state: Mutex<State>,
     pub screen_off: AtomicBool,
-    wake_flag: Mutex<bool>,
-    wake_cv: Condvar,
+    /// 시스템 지표 수집 스레드 깨우기
+    pub collector: Signal,
+    /// AI 사용량 조회 스레드 깨우기
+    pub ai: Signal,
 }
 
 impl Shared {
     pub fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         // 다른 스레드가 패닉해도 상태는 계속 사용한다.
         self.state.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// 수집 스레드를 즉시 깨운다 (threading.Event.set 대응).
-    pub fn wake(&self) {
-        let mut f = self.wake_flag.lock().unwrap_or_else(|e| e.into_inner());
-        *f = true;
-        self.wake_cv.notify_all();
-    }
-
-    /// 최대 `secs` 초 대기하거나 wake() 될 때까지 대기 (Event.wait + clear 대응).
-    pub fn wait(&self, secs: f64) {
-        let mut f = self.wake_flag.lock().unwrap_or_else(|e| e.into_inner());
-        if !*f {
-            f = self
-                .wake_cv
-                .wait_timeout(f, Duration::from_secs_f64(secs))
-                .map(|(g, _)| g)
-                .unwrap_or_else(|e| e.into_inner().0);
-        }
-        *f = false;
     }
 }

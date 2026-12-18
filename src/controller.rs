@@ -16,12 +16,16 @@ use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThr
 
 use crate::appkit::{self, Id, Size};
 use crate::format::{animation_interval, bar, label, rate, thousands, truncate_pad};
+use crate::ai::{self, time::reset_in};
 use crate::graph;
-use crate::state::{Shared, State};
+use crate::state::{AiStatus, Shared, State};
 
 const SCREEN_OFF_ANIMATION_INTERVAL: f64 = 5.0;
 const ICON_HEIGHT: f64 = 16.0;
 const TOP_ROWS: usize = 3;
+/// AI 서비스당 메뉴 줄 수: 제목 1 + 한도 막대 최대 4 + 메모 최대 2
+const AI_BARS: usize = 4;
+const AI_NOTES: usize = 2;
 
 const FRAME_PNGS: [&[u8]; 5] = [
     include_bytes!("../assets/frames/frame_0.png"),
@@ -151,6 +155,15 @@ struct Items {
     ol_arch: Id,
     ol_gpu: Id,
     ol_cpu: Id,
+    /// AI 사용량: 서비스별 (제목, 막대들, 메모들)
+    ai: Vec<AiRows>,
+    ai_sep: Id,
+}
+
+struct AiRows {
+    title: Id,
+    bars: Vec<Id>,
+    notes: Vec<Id>,
 }
 
 impl Items {
@@ -178,6 +191,15 @@ impl Items {
             ol_arch: n(),
             ol_gpu: n(),
             ol_cpu: n(),
+            ai: ai::PROVIDERS
+                .iter()
+                .map(|_| AiRows {
+                    title: n(),
+                    bars: (0..AI_BARS).map(|_| n()).collect(),
+                    notes: (0..AI_NOTES).map(|_| n()).collect(),
+                })
+                .collect(),
+            ai_sep: appkit::separator(),
         }
     }
 
@@ -208,6 +230,12 @@ impl Items {
         add(&sep());
         add(&self.net);
         add(&sep());
+        for rows in &self.ai {
+            add(&rows.title);
+            rows.bars.iter().for_each(|i| add(i));
+            rows.notes.iter().for_each(|i| add(i));
+        }
+        add(&self.ai_sep);
         add(&self.ol_model);
         add(&self.ol_vram);
         add(&self.ol_arch);
@@ -358,7 +386,8 @@ impl Controller {
         if was_off {
             // 5초 대기 중인 애니메이션/수집을 즉시 정상 주기로 되돌린다.
             self.schedule_animation(0.1);
-            self.shared().wake();
+            self.shared().collector.wake();
+            self.shared().ai.wake();
         }
     }
 
@@ -418,7 +447,8 @@ impl Controller {
             s.menu_open = true;
             s.menu_just_opened = true;
         }
-        self.shared().wake();
+        self.shared().collector.wake();
+        self.shared().ai.wake();
         self.update_ui();
     }
 
@@ -566,6 +596,8 @@ impl Controller {
             format!("{}↑ {}  ↓ {}{iface}", label("Network"), rate(s.net.up_kb), rate(s.net.down_kb)),
         );
 
+        self.update_ai(s);
+
         // Ollama
         match &s.ollama_api {
             Some(api) => {
@@ -619,5 +651,74 @@ impl Controller {
                 }
             }
         }
+    }
+    /// AI 서비스 사용량 섹션. 로그인 정보가 없는 서비스는 숨긴다.
+    fn update_ai(&self, s: &State) {
+        let iv = self.ivars();
+        let (it, st) = (&iv.items, &iv.styles);
+        let mut any_visible = false;
+
+        for ((name, status), rows) in ai::PROVIDERS.iter().zip(&s.ai).zip(&it.ai) {
+            let hide_all = || {
+                appkit::set_hidden(&rows.title, true);
+                rows.bars.iter().chain(&rows.notes).for_each(|i| appkit::set_hidden(i, true));
+            };
+            match status {
+                AiStatus::NotConfigured => hide_all(),
+                AiStatus::Error(msg) => {
+                    hide_all();
+                    st.set(&rows.title, &st.title, &[(label(name), Tone::Normal), (msg.clone(), Tone::Warn)]);
+                    appkit::set_hidden(&rows.title, false);
+                    any_visible = true;
+                }
+                AiStatus::Ok(u) => {
+                    any_visible = true;
+                    let mut title = vec![(label(name), Tone::Normal)];
+                    if let Some(plan) = &u.plan {
+                        title.push((plan.clone(), Tone::Normal));
+                    }
+                    if u.stale {
+                        title.push(("  (갱신 실패, 이전 값)".into(), Tone::Warn));
+                    }
+                    st.set(&rows.title, &st.title, &title);
+                    appkit::set_hidden(&rows.title, false);
+
+                    for (i, item) in rows.bars.iter().enumerate() {
+                        let Some(b) = u.bars.get(i) else {
+                            appkit::set_hidden(item, true);
+                            continue;
+                        };
+                        let mut tail: Vec<String> = Vec::new();
+                        if let Some(extra) = &b.extra {
+                            tail.push(extra.clone());
+                        }
+                        if let Some(r) = b.reset_at {
+                            tail.push(reset_in(r));
+                        }
+                        let tail = if tail.is_empty() { String::new() } else { format!("  · {}", tail.join(" · ")) };
+                        st.set(
+                            item,
+                            &st.row,
+                            &[
+                                (format!("  {:<10}{}  ", b.label, bar(b.pct, 10)), Tone::Normal),
+                                (format!("{:>3.0}%", b.pct), usage(b.pct)),
+                                (tail, Tone::Normal),
+                            ],
+                        );
+                        appkit::set_hidden(item, false);
+                    }
+                    for (i, item) in rows.notes.iter().enumerate() {
+                        match u.notes.get(i) {
+                            Some(note) => {
+                                st.set_text(item, &st.sub, format!("  {note}"));
+                                appkit::set_hidden(item, false);
+                            }
+                            None => appkit::set_hidden(item, true),
+                        }
+                    }
+                }
+            }
+        }
+        appkit::set_hidden(&it.ai_sep, !any_visible);
     }
 }

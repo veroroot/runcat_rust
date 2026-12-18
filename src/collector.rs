@@ -239,6 +239,6 @@ pub fn run(shared: Arc<Shared>) {
                 1.0
             }
         };
-        shared.wait(interval);
+        shared.collector.wait(interval);
     }
 }
