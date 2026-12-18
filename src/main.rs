@@ -13,6 +13,7 @@ mod ai;
 mod appkit;
 mod collector;
 mod controller;
+mod dashboard;
 mod ffi;
 mod format;
 mod graph;
@@ -22,6 +23,7 @@ mod metrics;
 mod notify;
 mod power;
 mod runner;
+mod settings;
 mod state;
 
 use std::fs::{File, OpenOptions};

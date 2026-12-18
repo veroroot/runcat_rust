@@ -738,3 +738,168 @@ pub fn confirm(app: &AnyObject, message: &str, info: &str, ok: &str, cancel: &st
         resp == 1000 // NSAlertFirstButtonReturn
     }
 }
+
+// ── NSView 구성 (대시보드 · 설정 창) ────────────────────────────────────
+// 좌표는 AppKit 기본(왼쪽 아래 원점). 위에서부터 배치할 때는 `top_rect` 로 바꾼다.
+
+/// 높이 `parent_h` 인 부모 안에서, 위에서 `top` 만큼 떨어진 사각형.
+pub fn top_rect(parent_h: f64, x: f64, top: f64, w: f64, h: f64) -> Rect {
+    Rect { origin: Point { x, y: parent_h - top - h }, size: Size { width: w, height: h } }
+}
+
+pub fn new_view(frame: Rect) -> Id {
+    unsafe {
+        let alloc: Allocated<AnyObject> = msg_send![class!(NSView), alloc];
+        msg_send![alloc, initWithFrame: frame]
+    }
+}
+
+pub fn add_subview(parent: &AnyObject, child: &AnyObject) {
+    let _: () = unsafe { msg_send![parent, addSubview: child] };
+}
+
+pub fn set_view_frame(view: &AnyObject, frame: Rect) {
+    let _: () = unsafe { msg_send![view, setFrame: frame] };
+}
+
+pub fn set_view_hidden(view: &AnyObject, hidden: bool) {
+    let _: () = unsafe { msg_send![view, setHidden: hidden] };
+}
+
+/// 둥근 모서리 배경 (레이어). 색은 sRGB + 투명도.
+pub fn set_view_background(view: &AnyObject, color: &OwnedCGColor, radius: f64) {
+    if let Some(layer) = view_layer(view) {
+        let _: () = unsafe { msg_send![&*layer, setCornerRadius: radius] };
+        layer_set_background(&layer, color);
+    }
+}
+
+/// NSTextAlignment (macOS): 왼쪽 0, 오른쪽 1, 가운데 2
+pub const ALIGN_LEFT: isize = 0;
+pub const ALIGN_RIGHT: isize = 1;
+
+/// 편집할 수 없는 한 줄 글자 (NSTextField labelWithString:)
+pub fn new_label(text: &str, font: &AnyObject, color: &AnyObject, align: isize, frame: Rect) -> Id {
+    unsafe {
+        let label: Id = msg_send![class!(NSTextField), labelWithString: &*ns_string(text)];
+        let _: () = msg_send![&*label, setFont: font];
+        let _: () = msg_send![&*label, setTextColor: color];
+        let _: () = msg_send![&*label, setAlignment: align];
+        let _: () = msg_send![&*label, setLineBreakMode: 4isize]; // 넘치면 끝을 … 로
+        let _: () = msg_send![&*label, setFrame: frame];
+        label
+    }
+}
+
+pub fn set_label_text(label: &AnyObject, text: &str) {
+    let _: () = unsafe { msg_send![label, setStringValue: &*ns_string(text)] };
+}
+
+pub fn set_label_color(label: &AnyObject, color: &AnyObject) {
+    let _: () = unsafe { msg_send![label, setTextColor: color] };
+}
+
+pub fn new_image_view(frame: Rect) -> Id {
+    unsafe {
+        let alloc: Allocated<AnyObject> = msg_send![class!(NSImageView), alloc];
+        let v: Id = msg_send![alloc, initWithFrame: frame];
+        let _: () = msg_send![&*v, setImageScaling: 0isize]; // 비율 유지하며 줄이기만
+        v
+    }
+}
+
+pub fn set_image_view_image(view: &AnyObject, image: Option<&AnyObject>) {
+    let _: () = unsafe { msg_send![view, setImage: image] };
+}
+
+/// 메뉴 항목 자리에 직접 만든 뷰를 넣는다.
+pub fn set_item_view(item: &AnyObject, view: &AnyObject) {
+    let _: () = unsafe { msg_send![item, setView: view] };
+}
+
+pub fn system_red() -> Id {
+    unsafe { msg_send![class!(NSColor), systemRedColor] }
+}
+
+pub fn system_orange() -> Id {
+    unsafe { msg_send![class!(NSColor), systemOrangeColor] }
+}
+
+pub fn system_green() -> Id {
+    unsafe { msg_send![class!(NSColor), systemGreenColor] }
+}
+
+// ── 설정 창 컨트롤 ─────────────────────────────────────────────────────
+
+pub fn new_checkbox(title: &str, target: &AnyObject, action: Sel, tag: isize, frame: Rect) -> Id {
+    unsafe {
+        let b: Id = msg_send![class!(NSButton), checkboxWithTitle: &*ns_string(title), target: target, action: action];
+        let _: () = msg_send![&*b, setTag: tag];
+        let _: () = msg_send![&*b, setFrame: frame];
+        b
+    }
+}
+
+pub fn set_control_on(control: &AnyObject, on: bool) {
+    let _: () = unsafe { msg_send![control, setState: if on { 1isize } else { 0isize }] };
+}
+
+pub fn set_control_enabled(control: &AnyObject, enabled: bool) {
+    let _: () = unsafe { msg_send![control, setEnabled: enabled] };
+}
+
+pub fn new_popup(titles: &[&str], target: &AnyObject, action: Sel, frame: Rect) -> Id {
+    unsafe {
+        let alloc: Allocated<AnyObject> = msg_send![class!(NSPopUpButton), alloc];
+        let p: Id = msg_send![alloc, initWithFrame: frame, pullsDown: false];
+        for t in titles {
+            let _: () = msg_send![&*p, addItemWithTitle: &*ns_string(t)];
+        }
+        let _: () = msg_send![&*p, setTarget: target];
+        let _: () = msg_send![&*p, setAction: action];
+        p
+    }
+}
+
+pub fn popup_select(popup: &AnyObject, index: isize) {
+    let _: () = unsafe { msg_send![popup, selectItemAtIndex: index] };
+}
+
+pub fn popup_selected(popup: &AnyObject) -> isize {
+    unsafe { msg_send![popup, indexOfSelectedItem] }
+}
+
+/// 닫아도 해제되지 않는 일반 창 (제목 · 닫기 버튼).
+pub fn new_window(title: &str, width: f64, height: f64) -> Id {
+    unsafe {
+        let alloc: Allocated<AnyObject> = msg_send![class!(NSWindow), alloc];
+        let rect = Rect { origin: Point::default(), size: Size { width, height } };
+        // NSWindowStyleMaskTitled | Closable, NSBackingStoreBuffered
+        let w: Id = msg_send![alloc, initWithContentRect: rect, styleMask: 3usize, backing: 2usize, defer: false];
+        let _: () = msg_send![&*w, setReleasedWhenClosed: false];
+        let _: () = msg_send![&*w, setTitle: &*ns_string(title)];
+        w
+    }
+}
+
+pub fn window_content_view(window: &AnyObject) -> Id {
+    unsafe { msg_send![window, contentView] }
+}
+
+/// 창을 앞으로 (메뉴 막대 전용 앱이라 앱도 활성화).
+pub fn show_window(app: &AnyObject, window: &AnyObject) {
+    unsafe {
+        let _: () = msg_send![app, activateIgnoringOtherApps: true];
+        let _: () = msg_send![window, center];
+        let _: () = msg_send![window, makeKeyAndOrderFront: None::<&AnyObject>];
+    }
+}
+
+/// 일반 누름 버튼
+pub fn new_button(title: &str, target: &AnyObject, action: Sel, frame: Rect) -> Id {
+    unsafe {
+        let b: Id = msg_send![class!(NSButton), buttonWithTitle: &*ns_string(title), target: target, action: action];
+        let _: () = msg_send![&*b, setFrame: frame];
+        b
+    }
+}
