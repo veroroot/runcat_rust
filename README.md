@@ -1,6 +1,7 @@
 # RunCat (Rust)
 
 [runcat_python](https://github.com/stchun/runcat_python)을 Rust로 포팅한 macOS 메뉴바 리소스 모니터입니다.
+**Windows 11 트레이 버전**도 함께 제공합니다 (아래 [Windows](#windows) 참고).
 고양이 아이콘이 CPU/GPU 부하에 따라 빨리 달리고, 메뉴를 열면 시스템 상태를 자세히 보여줍니다.
 
 Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 네이티브 바이너리**로 동작합니다.
@@ -74,11 +75,12 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
 ## 요구 사항
 
 - macOS 11 이상 (Apple Silicon 권장. Intel Mac 에서는 GPU/온도/팬 항목이 0 또는 "팬 없음"으로 보일 수 있음)
-- Rust **1.88 이상** — `rust-toolchain.toml`에 **1.88.0**으로 고정되어 있습니다.
-  - `rustup`으로 설치했다면 이 폴더에서 `cargo build` 시 1.88.0이 자동 설치·사용됩니다.
-  - Homebrew 등으로 설치한 Rust는 이 파일을 무시합니다. `rustc --version`이 1.88 미만이면
+- Rust **1.95 이상** — `rust-toolchain.toml`에 **1.95.0**으로 고정되어 있습니다.
+  - `rustup`으로 설치했다면 이 폴더에서 `cargo build` 시 1.95.0이 자동 설치·사용됩니다.
+    (자동으로 받지 않으면 `rustup toolchain install` 을 한 번 실행하세요.)
+  - Homebrew 등으로 설치한 Rust는 이 파일을 무시합니다. `rustc --version`이 1.95 미만이면
     `brew uninstall rust` 후 [rustup](https://rustup.rs)으로 설치하는 것을 권장합니다.
-  - 1.88이 필요한 이유: HTTPS 라이브러리(ureq)의 하위 의존성(url → idna → icu)이 edition 2024 / Rust 1.88을 요구합니다.
+  - 1.95가 필요한 이유: Windows 트레이 라이브러리(tray-icon)가 1.92+, 이후 쓸 화면 라이브러리(egui)가 1.95+ 를 요구합니다.
 
 ## 빌드
 
@@ -226,17 +228,59 @@ CODESIGN_IDENTITY="RunCat Local" ./scripts/bundle.sh
 이미 실행 중일 때 다시 실행하면 "이미 실행 중" 안내만 띄우고 종료합니다
 (`.app`과 `cargo run` 모두 해당. 사용자별 `$TMPDIR/runcat-rust.lock` 잠금 파일 사용, 앱이 비정상 종료돼도 잠금은 자동 해제).
 
+## Windows
+
+Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)에 러너가 달립니다.
+
+### 받기 · 빌드
+
+- **빌드된 파일 받기**: GitHub 저장소 → Actions → 최근 CI 실행 → Artifacts 의 `runcat-windows-x64` (runcat.exe).
+  서명하지 않은 파일이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행** 을 누르세요.
+- **직접 빌드**: [rustup](https://rustup.rs) 과 Visual Studio Build Tools (C++ 빌드 도구) 를 설치한 뒤
+  ```powershell
+  cd runcat_rust
+  cargo build --release          # target\release\runcat.exe
+  ```
+- `runcat.exe` 를 원하는 폴더(예: `%LOCALAPPDATA%\Programs\RunCat`)에 두고 실행합니다.
+  작업 표시줄의 `^` 안에 숨어 있으면 아이콘을 작업 표시줄로 끌어다 놓으세요.
+
+### 쓰는 법
+
+- 아이콘을 **왼쪽 / 오른쪽 클릭**하면 메뉴가 열립니다. 마우스를 올리면 CPU · 메모리 · AI 사용량 요약이 보입니다.
+- 메뉴: CPU · 메모리 · 디스크(C:) · 배터리 · 네트워크, 상위 프로세스(누르면 작업 관리자), AI 사용량(누르면 사용량 페이지), Ollama.
+- **빠른 설정**: 러너 모양, 달리는 속도 기준, 상태 색, 알림(AI 사용량 경고 · 배터리 부족), Windows 시작 시 자동 실행, 언어.
+- **잠자기 방지**, **상태 요약 복사**, **작업 관리자 열기**.
+- 설정은 `%APPDATA%\RunCat-Rust\settings.json` 에 저장됩니다.
+- AI 로그인 정보: Claude `%USERPROFILE%\.claude\.credentials.json`, Codex `%USERPROFILE%\.codex\auth.json`,
+  Cursor `%APPDATA%\Cursor\User\globalStorage\state.vscdb` (macOS 와 같이 읽기만 합니다).
+
+### macOS 와 다른 점
+
+- 트레이에는 글자를 놓을 수 없어 **메뉴 막대 숫자 표시가 없고**, 대신 마우스를 올리면 툴팁으로 보여 줍니다.
+- **GPU · CPU 온도 · 팬은 아직 표시하지 않습니다** (Windows 에는 온도를 읽는 표준 방법이 없음).
+  그래서 CPU 고온 알림도 없고, 배터리 부족 알림만 있습니다.
+- 대시보드 카드 · 설정 창 · 전역 단축키 · 프로세스 종료 · 사용자 러너 이미지는 다음 단계에서 추가할 예정입니다.
+
 ## 프로젝트 구조
 
 ```
 src/
-  main.rs          진입점: 수집 스레드 시작 + NSApplication 실행
+  main.rs          진입점: 수집 스레드 시작 + NSApplication 실행 (Windows 는 win::run)
+  common.rs        macOS · Windows 공용: 러너 프레임, 설정 키, 상태 색 · 요약
   state.rs         스레드 간 공유 상태 (Mutex + Condvar 로 wake/wait)
   collector.rs     백그라운드 수집 루프 (원본 _stats_loop)
   controller.rs    메뉴바 아이콘·메뉴·타이머 (원본 MonitorApp), objc2 define_class
   appkit.rs        AppKit 호출을 모아 둔 얇은 래퍼 (msg_send!)
   runner.rs        고양이 애니메이션 (Core Animation 레이어 / 이미지 교체)
-  notify.rs        AI 사용량 · 고온 · 배터리 알림 (UserNotifications / osascript)
+  notify/          AI 사용량 · 고온 · 배터리 알림 판단 (공용)
+    mac.rs         macOS 전달 (UserNotifications / osascript)
+    windows.rs     Windows 전달 (토스트)
+  win/             Windows 앱
+    app.rs         트레이 아이콘 · 메뉴 · 애니메이션 (tray-icon / muda)
+    collector.rs   지표 수집 (sysinfo · GetSystemPowerStatus)
+    icons.rs       러너 프레임 → 트레이 아이콘
+    prefs.rs       설정 파일 (settings.json)
+    sys.rs         Win32 도우미 (중복 실행 방지 · 레지스트리 · 잠자기 방지 · 클립보드)
   logos.rs         Claude / Codex / Cursor 표식 아이콘 렌더링 (tiny-skia)
   power.rs         잠자기 방지 (IOKit 전원 단언)
   i18n.rs          한국어 / 영어 문구 선택
@@ -255,6 +299,7 @@ assets/            고양이 프레임 PNG, AppIcon.icns (원본에서 복사)
   frames_dog/ frames_rabbit/ frames_turtle/
                    강아지 · 토끼 · 거북이 프레임 PNG (직접 디자인, scripts/gen_*_frames.py)
 scripts/bundle.sh  .app 번들 생성
+.github/workflows/ci.yml  macOS · Windows 빌드와 테스트 (경고도 실패), Windows exe 업로드
 ```
 
 ## Python 버전과 달라진 점
