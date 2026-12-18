@@ -1,6 +1,7 @@
 //! Cursor 사용량: 이번 결제 주기의 플랜 사용률과 금액.
 //!
 //! 토큰 위치: ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb
+//!   (Windows: %APPDATA%\Cursor\User\globalStorage\state.vscdb)
 //!   (SQLite, ItemTable 의 key = 'cursorAuth/accessToken', 값은 JWT)
 //! API: GET https://cursor.com/api/usage-summary
 //!   Cookie: WorkosCursorSessionToken=<userId>%3A%3A<jwt>   (userId = JWT sub 의 '|' 뒤 부분)
@@ -9,6 +10,7 @@
 //!   금액 단위는 센트.
 
 use std::path::PathBuf;
+#[cfg(not(windows))]
 use std::process::Command;
 use std::time::Duration;
 
@@ -16,37 +18,76 @@ use serde_json::Value;
 
 use super::http::{get_json, num};
 use super::time::{now_unix, parse_timestamp};
-use super::{run_command, FetchError, FetchResult, Provider};
+#[cfg(not(windows))]
+use super::run_command;
+use super::{FetchError, FetchResult, Provider};
 use crate::state::{ProviderUsage, UsageBar};
 
 const USAGE_URL: &str = "https://cursor.com/api/usage-summary";
 
 pub struct Cursor;
 
+#[cfg(not(windows))]
 fn db_path() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/Application Support/Cursor/User/globalStorage/state.vscdb"))
+    Some(super::home_dir()?.join("Library/Application Support/Cursor/User/globalStorage/state.vscdb"))
+}
+
+/// %APPDATA%\Cursor\User\globalStorage\state.vscdb
+#[cfg(windows)]
+fn db_path() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("Cursor\\User\\globalStorage\\state.vscdb"))
+}
+
+const TOKEN_QUERY: &str = "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken' LIMIT 1;";
+
+/// Windows 에는 sqlite3 명령이 없으므로 내장 SQLite(rusqlite)로 읽기 전용 조회.
+#[cfg(windows)]
+fn read_token() -> Result<String, FetchError> {
+    use rusqlite::{Connection, OpenFlags};
+    let db = db_path().filter(|p| p.exists()).ok_or(FetchError::NotConfigured)?;
+    let failed = || FetchError::Transient(crate::i18n::t("Cursor DB 읽기 실패", "Cursor DB read failed").into());
+    let conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+        .map_err(|_| failed())?;
+    let _ = conn.busy_timeout(Duration::from_secs(5));
+    // 값이 TEXT 또는 BLOB 으로 저장되어 있을 수 있다.
+    let read = |row: &rusqlite::Row<'_>| -> rusqlite::Result<String> {
+        Ok(match row.get_ref(0)? {
+            rusqlite::types::ValueRef::Text(b) | rusqlite::types::ValueRef::Blob(b) => String::from_utf8_lossy(b).into_owned(),
+            _ => String::new(),
+        })
+    };
+    let value: Option<String> = match conn.query_row(TOKEN_QUERY, [], read) {
+        Ok(v) => Some(v),
+        Err(rusqlite::Error::QueryReturnedNoRows) => None,
+        Err(_) => return Err(failed()),
+    };
+    parse_token(&value.unwrap_or_default())
+}
+
+fn parse_token(raw: &str) -> Result<String, FetchError> {
+    let token = raw.trim().trim_matches('"').to_string();
+    if token.split('.').count() < 3 {
+        return Err(FetchError::NotConfigured); // 로그아웃 상태
+    }
+    Ok(token)
 }
 
 /// macOS 기본 sqlite3 로 읽기 전용 조회 (Cursor 가 실행 중이어도 안전).
+#[cfg(not(windows))]
 fn read_token() -> Result<String, FetchError> {
     let db = db_path().filter(|p| p.exists()).ok_or(FetchError::NotConfigured)?;
     let out = run_command(
         Command::new("/usr/bin/sqlite3")
             .arg("-readonly")
             .arg(&db)
-            .arg("SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken' LIMIT 1;"),
+            .arg(TOKEN_QUERY),
         Duration::from_secs(5),
     )
     .ok_or_else(|| FetchError::Transient(crate::i18n::t("Cursor DB 읽기 시간 초과", "Cursor DB read timed out").into()))?;
     if !out.status.success() {
         return Err(FetchError::Transient(crate::i18n::t("Cursor DB 읽기 실패", "Cursor DB read failed").into()));
     }
-    let token = String::from_utf8_lossy(&out.stdout).trim().trim_matches('"').to_string();
-    if token.split('.').count() < 3 {
-        return Err(FetchError::NotConfigured); // 로그아웃 상태
-    }
-    Ok(token)
+    parse_token(&String::from_utf8_lossy(&out.stdout))
 }
 
 fn base64url_decode(s: &str) -> Option<Vec<u8>> {

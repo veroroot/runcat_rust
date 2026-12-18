@@ -55,6 +55,16 @@ const SLEEP_DETECT_SECS: i64 = 60;
 /// 깨어난 뒤 조회까지 기다리는 시간 (Wi-Fi 재연결)
 const AFTER_WAKE_DELAY: Duration = Duration::from_secs(15);
 
+/// 사용자 홈 폴더 (macOS: $HOME, Windows: %USERPROFILE%)
+pub(crate) fn home_dir() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME");
+    home.filter(|h| !h.is_empty()).map(std::path::PathBuf::from)
+}
+
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) struct CmdOutput {
     pub status: ExitStatus,
     pub stdout: Vec<u8>,
@@ -62,6 +72,7 @@ pub(crate) struct CmdOutput {
 
 /// 외부 명령을 시간 제한을 두고 실행한다. 시간이 지나면 종료시키고 None.
 /// (`security` 가 Keychain 대화상자에서 응답을 기다리며 스레드를 무한정 붙잡는 것을 막는다.)
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn run_command(cmd: &mut Command, timeout: Duration) -> Option<CmdOutput> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     // 파이프 버퍼가 차서 자식이 멈추지 않도록 stdout 은 별도 스레드에서 읽는다.
@@ -127,6 +138,7 @@ fn keep_stale(prev: &AiStatus, msg: String) -> AiStatus {
 
 /// AI 사용량 조회 스레드 진입점.
 pub fn run(shared: Arc<Shared>) {
+    #[cfg(target_os = "macos")]
     crate::ffi::set_current_thread_utility_qos();
     let now = Instant::now();
     let providers: [Box<dyn Provider>; 3] =
