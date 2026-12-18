@@ -1,0 +1,623 @@
+//! 메뉴바 아이콘 · 메뉴 · 타이머를 담당하는 메인 스레드 컨트롤러 (원본 `MonitorApp` 포팅).
+//!
+//! - 애니메이션 타이머: 기본 런루프 모드 전용 (메뉴가 열려 추적 모드일 땐 멈춤),
+//!   부하에 따라 간격이 바뀌므로 1회성 타이머를 매번 재등록한다.
+//! - 메뉴 갱신 타이머: 1초 주기, common 모드 (메뉴가 열려 있어도 동작).
+//! - NSMenuDelegate 로 우리 메뉴의 열림/닫힘만 감지.
+
+use std::cell::{Cell, RefCell};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
+use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+
+use crate::appkit::{self, Id, Size};
+use crate::format::{animation_interval, bar, label, rate, thousands, truncate_pad};
+use crate::graph;
+use crate::state::{Shared, State};
+
+const SCREEN_OFF_ANIMATION_INTERVAL: f64 = 5.0;
+const ICON_HEIGHT: f64 = 16.0;
+const TOP_ROWS: usize = 3;
+
+const FRAME_PNGS: [&[u8]; 5] = [
+    include_bytes!("../assets/frames/frame_0.png"),
+    include_bytes!("../assets/frames/frame_1.png"),
+    include_bytes!("../assets/frames/frame_2.png"),
+    include_bytes!("../assets/frames/frame_3.png"),
+    include_bytes!("../assets/frames/frame_4.png"),
+];
+
+/// 콜백에서 패닉이 Objective-C 경계를 넘지 않도록 막는다 (원본 `_safe_callback`).
+fn guard(f: impl FnOnce()) {
+    if catch_unwind(AssertUnwindSafe(f)).is_err() {
+        eprintln!("runcat: UI callback panicked; ignored");
+    }
+}
+
+// ── 색상 / 글꼴 ────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tone {
+    Normal,
+    Warn,
+    Crit,
+    Good,
+}
+
+/// val 이 crit 이상이면 빨강, warn 이상이면 주황.
+fn threshold(val: f64, warn: f64, crit: f64) -> Tone {
+    if val >= crit {
+        Tone::Crit
+    } else if val >= warn {
+        Tone::Warn
+    } else {
+        Tone::Normal
+    }
+}
+
+/// CPU/GPU/Memory/Disk 사용률 · 온도 공통 임계값 (70 / 85).
+fn usage(v: f64) -> Tone {
+    threshold(v, 70.0, 85.0)
+}
+
+struct Style {
+    font: Id,
+    color: Id,
+}
+
+struct Styles {
+    /// 주요 행: Menlo Bold 13
+    title: Style,
+    /// 하위 행(모노): Menlo 11
+    row: Style,
+    /// 하위 설명: 시스템 11, 보조색
+    sub: Style,
+    /// Ollama 모델명: 시스템 Bold 13
+    header: Style,
+    /// "로드된 모델 없음": 시스템 13, 보조색
+    muted: Style,
+    legend: Id,
+    warn: Id,
+    crit: Id,
+    good: Id,
+    cpu: Id,
+    gpu: Id,
+}
+
+impl Styles {
+    fn new() -> Self {
+        let label = appkit::label_color();
+        let secondary = appkit::secondary_label_color();
+        Self {
+            title: Style { font: appkit::mono_font(13.0, true), color: label.clone() },
+            row: Style { font: appkit::mono_font(11.0, false), color: label.clone() },
+            sub: Style { font: appkit::system_font(11.0, false), color: secondary.clone() },
+            header: Style { font: appkit::system_font(13.0, true), color: label },
+            muted: Style { font: appkit::system_font(13.0, false), color: secondary },
+            legend: appkit::system_font(11.0, true),
+            warn: appkit::rgb(0.95, 0.5, 0.0),
+            crit: appkit::rgb(0.9, 0.1, 0.1),
+            good: appkit::rgb(0.1, 0.75, 0.2),
+            cpu: appkit::rgb8(graph::CPU_COLOR),
+            gpu: appkit::rgb8(graph::GPU_COLOR),
+        }
+    }
+
+    fn tone(&self, t: Tone) -> Option<&AnyObject> {
+        match t {
+            Tone::Normal => None,
+            Tone::Warn => Some(&*self.warn),
+            Tone::Crit => Some(&*self.crit),
+            Tone::Good => Some(&*self.good),
+        }
+    }
+
+    fn set(&self, item: &AnyObject, style: &Style, segs: &[(String, Tone)]) {
+        let parts: Vec<(&str, Option<&AnyObject>)> = segs.iter().map(|(t, tone)| (t.as_str(), self.tone(*tone))).collect();
+        let astr = appkit::attributed(&parts, &style.font, &style.color);
+        appkit::set_attributed_title(item, &astr);
+    }
+
+    fn set_text(&self, item: &AnyObject, style: &Style, text: String) {
+        self.set(item, style, &[(text, Tone::Normal)]);
+    }
+}
+
+// ── 메뉴 항목 ──────────────────────────────────────────────────────────
+
+struct Items {
+    legend: Id,
+    graph: Id,
+    cpu: Id,
+    gpu: Id,
+    gpu_sub: Id,
+    fan: Id,
+    mem: Id,
+    top_cpu_hdr: Id,
+    top_cpu: Vec<Id>,
+    top_mem_hdr: Id,
+    top_mem: Vec<Id>,
+    disk: Id,
+    disk_sub: Id,
+    bat: Id,
+    bat_sub: Id,
+    net: Id,
+    ol_model: Id,
+    ol_vram: Id,
+    ol_arch: Id,
+    ol_gpu: Id,
+    ol_cpu: Id,
+}
+
+impl Items {
+    fn new() -> Self {
+        let n = appkit::new_info_item;
+        Self {
+            legend: n(),
+            graph: n(),
+            cpu: n(),
+            gpu: n(),
+            gpu_sub: n(),
+            fan: n(),
+            mem: n(),
+            top_cpu_hdr: n(),
+            top_cpu: (0..TOP_ROWS).map(|_| n()).collect(),
+            top_mem_hdr: n(),
+            top_mem: (0..TOP_ROWS).map(|_| n()).collect(),
+            disk: n(),
+            disk_sub: n(),
+            bat: n(),
+            bat_sub: n(),
+            net: n(),
+            ol_model: n(),
+            ol_vram: n(),
+            ol_arch: n(),
+            ol_gpu: n(),
+            ol_cpu: n(),
+        }
+    }
+
+    /// 원본과 같은 순서로 메뉴 구성 (그래프는 맨 위).
+    fn build_menu(&self, menu: &AnyObject, quit: &Id) {
+        let sep = appkit::separator;
+        let add = |i: &Id| appkit::menu_add(menu, i);
+        add(&self.legend);
+        add(&self.graph);
+        add(&self.cpu);
+        add(&self.gpu);
+        add(&self.gpu_sub);
+        add(&sep());
+        add(&self.fan);
+        add(&sep());
+        add(&self.mem);
+        add(&sep());
+        add(&self.top_cpu_hdr);
+        self.top_cpu.iter().for_each(|i| add(i));
+        add(&self.top_mem_hdr);
+        self.top_mem.iter().for_each(|i| add(i));
+        add(&sep());
+        add(&self.disk);
+        add(&self.disk_sub);
+        add(&sep());
+        add(&self.bat);
+        add(&self.bat_sub);
+        add(&sep());
+        add(&self.net);
+        add(&sep());
+        add(&self.ol_model);
+        add(&self.ol_vram);
+        add(&self.ol_arch);
+        add(&self.ol_gpu);
+        add(&self.ol_cpu);
+        add(&sep());
+        add(quit);
+    }
+}
+
+// ── 컨트롤러 ───────────────────────────────────────────────────────────
+
+pub struct Ivars {
+    shared: Arc<Shared>,
+    status_item: Id,
+    button: Option<Id>,
+    menu: Id,
+    frames: Vec<Id>,
+    frame_idx: Cell<usize>,
+    anim_interval: Cell<f64>,
+    anim_timer: RefCell<Option<Id>>,
+    items: Items,
+    styles: Styles,
+}
+
+define_class!(
+    // SAFETY: NSObject 는 서브클래싱 제약이 없고, Drop 을 구현하지 않는다.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "RunCatRustController"]
+    #[ivars = Ivars]
+    pub struct Controller;
+
+    unsafe impl NSObjectProtocol for Controller {}
+
+    impl Controller {
+        #[unsafe(method(animate:))]
+        fn on_animate(&self, _timer: &AnyObject) {
+            guard(|| self.animate());
+        }
+
+        #[unsafe(method(refreshMenu:))]
+        fn on_refresh(&self, _timer: &AnyObject) {
+            guard(|| self.refresh_menu());
+        }
+
+        #[unsafe(method(quit:))]
+        fn on_quit(&self, _sender: &AnyObject) {
+            let app = appkit::shared_app();
+            appkit::terminate(&app);
+        }
+
+        // NSMenuDelegate
+        #[unsafe(method(menuWillOpen:))]
+        fn on_menu_will_open(&self, _menu: &AnyObject) {
+            guard(|| self.menu_will_open());
+        }
+
+        #[unsafe(method(menuDidClose:))]
+        fn on_menu_did_close(&self, _menu: &AnyObject) {
+            guard(|| self.shared().lock().menu_open = false);
+        }
+
+        // NSWorkspace 알림
+        #[unsafe(method(screensDidSleep:))]
+        fn on_screens_sleep(&self, _n: &AnyObject) {
+            self.shared().screen_off.store(true, Ordering::Relaxed);
+        }
+
+        #[unsafe(method(screensDidWake:))]
+        fn on_screens_wake(&self, _n: &AnyObject) {
+            self.screen_on();
+        }
+    }
+);
+
+impl Controller {
+    pub fn new(mtm: MainThreadMarker, shared: Arc<Shared>) -> Retained<Self> {
+        let frames: Vec<Id> =
+            FRAME_PNGS.iter().filter_map(|png| appkit::image_from_png(png, None, Some(ICON_HEIGHT), true)).collect();
+        let status_item = appkit::new_status_item();
+        let button = appkit::status_item_button(&status_item);
+
+        let ivars = Ivars {
+            shared,
+            status_item,
+            button,
+            menu: appkit::new_menu(),
+            frames,
+            frame_idx: Cell::new(0),
+            anim_interval: Cell::new(0.5),
+            anim_timer: RefCell::new(None),
+            items: Items::new(),
+            styles: Styles::new(),
+        };
+        let this = Self::alloc(mtm).set_ivars(ivars);
+        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        this.setup();
+        this
+    }
+
+    fn shared(&self) -> &Shared {
+        &self.ivars().shared
+    }
+
+    fn target(&self) -> &AnyObject {
+        self
+    }
+
+    fn setup(&self) {
+        let iv = self.ivars();
+        let quit = appkit::new_action_item("Quit", sel!(quit:), "q", self.target());
+        iv.items.build_menu(&iv.menu, &quit);
+        appkit::menu_set_delegate(&iv.menu, self.target());
+        appkit::status_item_set_menu(&iv.status_item, &iv.menu);
+
+        if let (Some(button), Some(first)) = (&iv.button, iv.frames.first()) {
+            appkit::set_image(button, first);
+        }
+
+        // 그래프 범례
+        let st = &iv.styles;
+        let legend = appkit::attributed(
+            &[("  ● CPU", Some(&*st.cpu)), ("     ", None), ("● GPU", Some(&*st.gpu))],
+            &st.legend,
+            &st.sub.color,
+        );
+        appkit::set_attributed_title(&iv.items.legend, &legend);
+
+        // 초기 상태로 한 번 그려둔다.
+        self.update_ui();
+
+        for (sel, name) in [
+            (sel!(screensDidSleep:), "NSWorkspaceScreensDidSleepNotification"),
+            (sel!(screensDidSleep:), "NSWorkspaceWillSleepNotification"),
+            (sel!(screensDidWake:), "NSWorkspaceScreensDidWakeNotification"),
+            (sel!(screensDidWake:), "NSWorkspaceDidWakeNotification"),
+        ] {
+            appkit::observe_workspace(self.target(), sel, name);
+        }
+
+        appkit::add_timer(1.0, self.target(), sel!(refreshMenu:), true, appkit::COMMON_MODES);
+        self.schedule_animation(0.1);
+    }
+
+    fn screen_on(&self) {
+        let was_off = self.shared().screen_off.swap(false, Ordering::Relaxed);
+        if was_off {
+            // 5초 대기 중인 애니메이션/수집을 즉시 정상 주기로 되돌린다.
+            self.schedule_animation(0.1);
+            self.shared().wake();
+        }
+    }
+
+    fn schedule_animation(&self, interval: f64) {
+        let iv = self.ivars();
+        if let Some(old) = iv.anim_timer.borrow_mut().take() {
+            appkit::invalidate_timer(&old);
+        }
+        iv.anim_interval.set(interval);
+        let t = appkit::add_timer(interval, self.target(), sel!(animate:), false, appkit::DEFAULT_MODE);
+        *iv.anim_timer.borrow_mut() = Some(t);
+    }
+
+    fn animate(&self) {
+        let iv = self.ivars();
+        let (menu_open, cpu, gpu, plugged) = {
+            let s = self.shared().lock();
+            (s.menu_open, s.cpu, s.gpu.device as f64, s.bat.as_ref().map_or(true, |b| b.plugged))
+        };
+
+        let next = if menu_open {
+            iv.anim_interval.get()
+        } else if self.shared().screen_off.load(Ordering::Relaxed) {
+            SCREEN_OFF_ANIMATION_INTERVAL
+        } else {
+            let load = cpu.max(gpu);
+            if !iv.frames.is_empty() {
+                let idx = (iv.frame_idx.get() + 1) % iv.frames.len();
+                iv.frame_idx.set(idx);
+                if let Some(button) = &iv.button {
+                    appkit::set_image(button, &iv.frames[idx]);
+                }
+            }
+            // 배터리 사용 중 + 저부하면 1.5배 느리게
+            animation_interval(load) * if !plugged && load < 20.0 { 1.5 } else { 1.0 }
+        };
+        self.schedule_animation(next);
+    }
+
+    fn refresh_menu(&self) {
+        let update = {
+            let mut s = self.shared().lock();
+            let u = s.menu_open && s.needs_update;
+            if u {
+                s.needs_update = false;
+            }
+            u
+        };
+        if update {
+            self.update_ui();
+        }
+    }
+
+    fn menu_will_open(&self) {
+        {
+            let mut s = self.shared().lock();
+            s.menu_open = true;
+            s.menu_just_opened = true;
+        }
+        self.shared().wake();
+        self.update_ui();
+    }
+
+    fn update_ui(&self) {
+        let snapshot: State = self.shared().lock().clone();
+        let iv = self.ivars();
+        if let Some(png) = graph::render_png(&snapshot.history) {
+            let size = Size { width: graph::GRAPH_W, height: graph::GRAPH_H };
+            if let Some(img) = appkit::image_from_png(&png, Some(size), None, false) {
+                appkit::set_image(&iv.items.graph, &img);
+            }
+        }
+        self.update_menu(&snapshot);
+    }
+
+    fn update_menu(&self, s: &State) {
+        let iv = self.ivars();
+        let (it, st) = (&iv.items, &iv.styles);
+        let n = |t: String| (t, Tone::Normal);
+
+        // CPU / GPU (+ 온도)
+        let (cpu_t, gpu_t) = (s.thermal.cpu_temp, s.thermal.gpu_temp);
+        let temp_str = |t: f64| if t > 0.0 { format!("  {t:.0}°C") } else { String::new() };
+        st.set(
+            &it.cpu,
+            &st.title,
+            &[
+                n(format!("{}{}  ", label("CPU"), bar(s.cpu, 8))),
+                (format!("{:.0}%", s.cpu), usage(s.cpu)),
+                (temp_str(cpu_t), usage(cpu_t)),
+            ],
+        );
+        let gdev = s.gpu.device as f64;
+        st.set(
+            &it.gpu,
+            &st.title,
+            &[
+                n(format!("{}{}  ", label("GPU"), bar(gdev, 8))),
+                (format!("{}%", s.gpu.device), usage(gdev)),
+                (temp_str(gpu_t), usage(gpu_t)),
+            ],
+        );
+        st.set_text(&it.gpu_sub, &st.sub, format!("  Renderer {}%   Tiler {}%", s.gpu.renderer, s.gpu.tiler));
+
+        // Fan
+        let fan_pct = |rpm: f64, max: f64| if max > 0.0 { rpm / max * 100.0 } else { 0.0 };
+        match s.fans.as_slice() {
+            [] => st.set_text(&it.fan, &st.title, format!("{}팬 없음", label("Fan"))),
+            [f] => {
+                let pct = fan_pct(f.rpm, f.max_rpm);
+                st.set(
+                    &it.fan,
+                    &st.title,
+                    &[n(format!("{}{}  ", label("Fan"), bar(pct, 8))), (format!("{:.0} RPM", f.rpm), usage(pct))],
+                );
+            }
+            fans => {
+                let mut segs = vec![n(label("Fan"))];
+                for (i, f) in fans.iter().enumerate() {
+                    if i > 0 {
+                        segs.push(n(" / ".into()));
+                    }
+                    segs.push((format!("F{i} {:.0}", f.rpm), usage(fan_pct(f.rpm, f.max_rpm))));
+                }
+                segs.push(n(" RPM".into()));
+                st.set(&it.fan, &st.title, &segs);
+            }
+        }
+
+        // Memory
+        st.set(
+            &it.mem,
+            &st.title,
+            &[n(format!("{}{}  ", label("Memory"), bar(s.mem, 8))), (format!("{:.0}%", s.mem), usage(s.mem))],
+        );
+
+        // Top CPU / Top MEM
+        st.set_text(&it.top_cpu_hdr, &st.title, "Top CPU".into());
+        st.set_text(&it.top_mem_hdr, &st.title, "Top MEM".into());
+        for (i, item) in it.top_cpu.iter().enumerate() {
+            match s.top.cpu.get(i) {
+                Some((name, val)) => {
+                    st.set(
+                        item,
+                        &st.row,
+                        &[n(format!("  {}. {}", i + 1, truncate_pad(name, 18, 19))), (format!("{val:>6.1}%"), usage(*val))],
+                    );
+                    appkit::set_hidden(item, false);
+                }
+                None => appkit::set_hidden(item, true),
+            }
+        }
+        for (i, item) in it.top_mem.iter().enumerate() {
+            match s.top.mem.get(i) {
+                Some((name, mb)) => {
+                    let mb_str = thousands(mb.round().max(0.0) as u64);
+                    st.set_text(item, &st.row, format!("  {}. {}{mb_str:>6} MB", i + 1, truncate_pad(name, 18, 19)));
+                    appkit::set_hidden(item, false);
+                }
+                None => appkit::set_hidden(item, true),
+            }
+        }
+
+        // Disk
+        st.set(
+            &it.disk,
+            &st.title,
+            &[n(format!("{}{}  ", label("Disk"), bar(s.disk.pct, 8))), (format!("{:.0}%", s.disk.pct), usage(s.disk.pct))],
+        );
+        st.set_text(&it.disk_sub, &st.sub, format!("  {:.1} GB / {:.1} GB 사용 중", s.disk.used_gb, s.disk.total_gb));
+
+        // Battery
+        match &s.bat {
+            Some(b) => {
+                let tone = if b.plugged {
+                    if b.pct >= 80.0 {
+                        Tone::Good
+                    } else {
+                        Tone::Normal
+                    }
+                } else {
+                    // 20% 이하 주황, 10% 이하 빨강
+                    threshold(100.0 - b.pct, 80.0, 90.0)
+                };
+                let bolt = if b.plugged { "⚡ " } else { "" };
+                st.set(
+                    &it.bat,
+                    &st.title,
+                    &[n(format!("{}{}  {bolt}", label("Battery"), bar(b.pct, 8))), (format!("{:.0}%", b.pct), tone)],
+                );
+                st.set_text(&it.bat_sub, &st.sub, format!("  {}", b.remain));
+                appkit::set_hidden(&it.bat_sub, false);
+            }
+            None => {
+                st.set_text(&it.bat, &st.title, format!("{}N/A", label("Battery")));
+                appkit::set_hidden(&it.bat_sub, true);
+            }
+        }
+
+        // Network
+        let iface = if s.net.iface.is_empty() { String::new() } else { format!(" ({})", s.net.iface) };
+        st.set_text(
+            &it.net,
+            &st.title,
+            format!("{}↑ {}  ↓ {}{iface}", label("Network"), rate(s.net.up_kb), rate(s.net.down_kb)),
+        );
+
+        // Ollama
+        match &s.ollama_api {
+            Some(api) => {
+                st.set_text(&it.ol_model, &st.header, format!("Ollama  {}  (ctx {})", api.name, thousands(api.context)));
+                let off = api.offload_pct;
+                // 100% 미만(CPU 폴백) 주황, 50% 미만 빨강
+                st.set(
+                    &it.ol_vram,
+                    &st.row,
+                    &[
+                        n(format!("  VRAM {:.1} GB  /  Model {:.1} GB   ", api.vram_gb, api.size_gb)),
+                        (format!("(GPU {off:.0}%)"), threshold(100.0 - off, 1.0, 50.0)),
+                    ],
+                );
+                appkit::set_hidden(&it.ol_vram, false);
+
+                let mut parts: Vec<String> = Vec::new();
+                if let Some(d) = &s.ollama_details {
+                    let layers = if d.layers > 0 { format!("{} layers", d.layers) } else { String::new() };
+                    parts.extend([d.arch.clone(), layers, d.params.clone(), d.quant.clone()].into_iter().filter(|p| !p.is_empty()));
+                    if d.layers > 0 && api.vram_gb > 0.0 {
+                        parts.push(format!("≈{:.2} GB/layer", api.vram_gb / d.layers as f64));
+                    }
+                }
+                if parts.is_empty() {
+                    appkit::set_hidden(&it.ol_arch, true);
+                } else {
+                    st.set_text(&it.ol_arch, &st.sub, format!("  {}", parts.join(" · ")));
+                    appkit::set_hidden(&it.ol_arch, false);
+                }
+
+                st.set_text(
+                    &it.ol_gpu,
+                    &st.sub,
+                    format!("  GPU  Renderer {}%  Tiler {}%  (시스템 전체)", s.gpu.renderer, s.gpu.tiler),
+                );
+                appkit::set_hidden(&it.ol_gpu, false);
+
+                match &s.ollama_proc {
+                    Some(p) => {
+                        st.set_text(&it.ol_cpu, &st.sub, format!("  CPU {:.1}%   MEM {:.0} MB", p.total_cpu, p.mem_mb));
+                        appkit::set_hidden(&it.ol_cpu, false);
+                    }
+                    None => appkit::set_hidden(&it.ol_cpu, true),
+                }
+            }
+            None => {
+                st.set_text(&it.ol_model, &st.muted, "Ollama: 로드된 모델 없음".into());
+                for item in [&it.ol_vram, &it.ol_arch, &it.ol_gpu, &it.ol_cpu] {
+                    appkit::set_hidden(item, true);
+                }
+            }
+        }
+    }
+}
