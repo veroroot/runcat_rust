@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use sysinfo::System;
 
@@ -17,11 +18,14 @@ use crate::metrics::network::NetMeter;
 use crate::metrics::process::{self, OllamaTracker};
 use crate::metrics::smc::Smc;
 use crate::metrics::thermal::ThermalReader;
+use crate::notify::{self, SystemAlerts};
 use crate::metrics::{disk, ollama};
 use crate::state::{BatteryView, OllamaDetails, Shared};
 
 const SCREEN_OFF_STATS_INTERVAL: f64 = 15.0;
 const TOP_N: usize = 3;
+/// 고온 · 배터리 부족 검사 주기
+const SYS_ALERT_INTERVAL: Duration = Duration::from_secs(10);
 const DETAILS_CACHE_MAX: usize = 8;
 
 pub struct Collector {
@@ -35,6 +39,9 @@ pub struct Collector {
     details_cache: HashMap<String, Option<OllamaDetails>>,
     counter: u64,
     close_counter: u64,
+    sys_alerts: SystemAlerts,
+    /// 마지막 고온 · 배터리 검사 시각
+    sys_checked: Option<Instant>,
     need_top_collect: bool,
     ollama_loaded: bool,
 }
@@ -54,6 +61,8 @@ impl Collector {
             details_cache: HashMap::new(),
             counter: 0,
             close_counter: 0,
+            sys_alerts: SystemAlerts::default(),
+            sys_checked: None,
             need_top_collect: false,
             ollama_loaded: false,
         }
@@ -97,7 +106,30 @@ impl Collector {
         } else {
             self.collect_full(shared, plugged, just_opened);
         }
+        self.check_system_alerts(shared);
         interval
+    }
+
+    /// CPU 고온 · 배터리 부족 알림 (10초마다, 화면이 켜져 있을 때만).
+    fn check_system_alerts(&mut self, shared: &Shared) {
+        if !shared.sys_alerts.load(Ordering::Relaxed) || shared.screen_off.load(Ordering::Relaxed) {
+            return;
+        }
+        if self.sys_checked.is_some_and(|t| t.elapsed() < SYS_ALERT_INTERVAL) {
+            return;
+        }
+        self.sys_checked = Some(Instant::now());
+
+        // 메뉴가 닫혀 있으면 온도를 읽지 않으므로 여기서 직접 읽는다 (센서 목록은 캐시됨).
+        let temp = self.thermal.read().cpu_temp;
+        let bat = shared.lock().bat.as_ref().map(|b| (b.pct, b.plugged));
+
+        let mut alerts = Vec::new();
+        alerts.extend(self.sys_alerts.check_temp(temp, crate::ai::time::now_unix()));
+        if let Some((pct, plugged)) = bat {
+            alerts.extend(self.sys_alerts.check_battery(pct, plugged));
+        }
+        alerts.iter().for_each(notify::send);
     }
 
     /// 메뉴 닫힘: 아이콘 애니메이션 속도용 CPU/GPU + 가끔 배터리 상태.

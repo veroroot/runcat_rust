@@ -654,3 +654,45 @@ pub fn defaults_set_bool(key: &str, value: bool) {
         let _: () = msg_send![&*d, setBool: value, forKey: &*ns_string(key)];
     }
 }
+
+// ── URL / 파일 열기, 상태 항목 위치 기억 ──────────────────────────────
+
+/// 기본 브라우저로 주소 열기 (어느 스레드에서나 호출 가능).
+pub fn open_url(url: &str) {
+    unsafe {
+        let nsurl: Option<Id> = msg_send![class!(NSURL), URLWithString: &*ns_string(url)];
+        let Some(nsurl) = nsurl else { return };
+        let ws: Id = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let _: bool = msg_send![&*ws, openURL: &*nsurl];
+    }
+}
+
+/// Finder 로 폴더/파일 열기.
+pub fn open_path(path: &std::path::Path) {
+    unsafe {
+        let nsurl: Option<Id> =
+            msg_send![class!(NSURL), fileURLWithPath: &*ns_string(&path.to_string_lossy())];
+        let Some(nsurl) = nsurl else { return };
+        let ws: Id = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let _: bool = msg_send![&*ws, openURL: &*nsurl];
+    }
+}
+
+/// ⌘ 드래그로 옮긴 상태 항목 위치를 macOS 가 이 이름으로 기억하게 한다.
+pub fn status_item_set_autosave_name(item: &AnyObject, name: &str) {
+    let _: () = unsafe { msg_send![item, setAutosaveName: &*ns_string(name)] };
+}
+
+pub fn defaults_int(key: &str) -> isize {
+    unsafe {
+        let d = user_defaults();
+        msg_send![&*d, integerForKey: &*ns_string(key)]
+    }
+}
+
+pub fn defaults_set_int(key: &str, value: isize) {
+    unsafe {
+        let d = user_defaults();
+        let _: () = msg_send![&*d, setInteger: value, forKey: &*ns_string(key)];
+    }
+}

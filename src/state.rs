@@ -1,7 +1,7 @@
 //! 수집 스레드와 메인(UI) 스레드가 공유하는 상태.
 
 use std::collections::VecDeque;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
@@ -203,6 +203,10 @@ pub struct Shared {
     pub ai_alerts: AtomicBool,
     /// 설정: 메뉴 막대에 네트워크 속도 표시 → 메뉴가 닫혀 있어도 네트워크를 측정
     pub net_in_bar: AtomicBool,
+    /// 설정: AI 사용량 경고 기준 (notify::ALERT_PRESETS 번호)
+    pub alert_preset: AtomicUsize,
+    /// 설정: CPU 고온 · 배터리 부족 알림
+    pub sys_alerts: AtomicBool,
 }
 
 impl Shared {

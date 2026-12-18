@@ -16,6 +16,7 @@ mod controller;
 mod ffi;
 mod format;
 mod graph;
+mod logos;
 mod metrics;
 mod notify;
 mod runner;
@@ -67,7 +68,7 @@ fn main() {
     };
     let shared = Arc::new(state::Shared::default());
     // AI 스레드가 첫 조회 결과를 내기 전에 경고 알림 설정을 반영해 둔다.
-    shared.ai_alerts.store(controller::ai_alerts_enabled(), std::sync::atomic::Ordering::Relaxed);
+    controller::load_alert_settings(&shared);
 
     {
         let shared = shared.clone();

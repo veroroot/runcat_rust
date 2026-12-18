@@ -1,5 +1,7 @@
 //! 메뉴 막대 고양이 애니메이션.
 //!
+//! 러너 이미지는 기본 고양이 또는 사용자가 넣은 PNG (`load_custom_frames`).
+//!
 //! 두 가지 방식을 화면 수에 따라 자동으로 고른다 (RunCatNeo 의 RunnerLayer 방식 참고).
 //!
 //! - **레이어 모드 (화면 1개)**: 상태 항목 버튼 위에 Core Animation 레이어를 얹고,
@@ -9,7 +11,7 @@
 //! - **이미지 모드 (화면 2개 이상)**: 레이어 애니메이션은 활성 화면의 메뉴 막대에만 그려지고
 //!   다른 화면에는 빈칸이 남기 때문에, 여러 화면일 때는 기존처럼 이미지를 바꿔 끼운다.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use crate::appkit::{self, Id, OwnedCGColor, Point, Rect, Size};
 
@@ -24,9 +26,9 @@ pub enum Mode {
 
 pub struct Runner {
     button: Id,
-    frames: Vec<Id>,
-    placeholder: Id,
-    icon_size: Size,
+    frames: RefCell<Vec<Id>>,
+    placeholder: RefCell<Id>,
+    icon_size: Cell<Size>,
     mode: Cell<Option<Mode>>,
     /// 레이어 모드: 색을 칠하는 컨테이너 레이어와, 고양이 모양(알파)으로 가리는 마스크 레이어
     tint_layer: Id,
@@ -36,14 +38,40 @@ pub struct Runner {
     frame_idx: Cell<usize>,
 }
 
+fn frames_size(frames: &[Id]) -> Size {
+    frames.first().map(|f| appkit::image_size(f)).unwrap_or(Size { width: 27.0, height: 16.0 })
+}
+
 impl Runner {
+    /// 러너 이미지를 바꾼다 (사용자 이미지 ↔ 기본 고양이). 현재 모드를 유지한 채 다시 시작한다.
+    pub fn set_frames(&self, frames: Vec<Id>) {
+        if frames.is_empty() {
+            return;
+        }
+        let mode = self.mode.get();
+        // 레이어 애니메이션을 걷어내고 (이미지 모드 정리와 같음)
+        appkit::ca_without_actions(|| {
+            appkit::layer_remove_all_animations(&self.mask_layer);
+            appkit::layer_remove_from_superlayer(&self.tint_layer);
+        });
+        let size = frames_size(&frames);
+        *self.frames.borrow_mut() = frames;
+        *self.placeholder.borrow_mut() = appkit::blank_image(size);
+        self.icon_size.set(size);
+        self.frame_idx.set(0);
+        self.mode.set(None);
+        if let Some(mode) = mode {
+            self.set_mode(mode);
+        }
+    }
+
     pub fn new(button: Id, frames: Vec<Id>) -> Self {
-        let icon_size = frames.first().map(|f| appkit::image_size(f)).unwrap_or(Size { width: 27.0, height: 16.0 });
+        let icon_size = frames_size(&frames);
         Self {
-            placeholder: appkit::blank_image(icon_size),
+            placeholder: RefCell::new(appkit::blank_image(icon_size)),
             button,
-            frames,
-            icon_size,
+            frames: RefCell::new(frames),
+            icon_size: Cell::new(icon_size),
             mode: Cell::new(None),
             tint_layer: appkit::ca_layer(),
             mask_layer: appkit::ca_layer(),
@@ -59,7 +87,7 @@ impl Runner {
 
     /// 화면 수에 맞는 모드로 전환 (같으면 아무것도 안 함).
     pub fn set_mode(&self, mode: Mode) {
-        if self.frames.is_empty() || self.mode.get() == Some(mode) {
+        if self.frames.borrow().is_empty() || self.mode.get() == Some(mode) {
             return;
         }
         match mode {
@@ -75,17 +103,19 @@ impl Runner {
             self.enter_image_mode();
             return;
         };
-        let n = self.frames.len() as f64;
+        let frames = self.frames.borrow();
+        let n = frames.len() as f64;
         appkit::ca_without_actions(|| {
             appkit::layer_set_contents_scale(&self.mask_layer, 2.0);
             appkit::layer_set_mask(&self.tint_layer, &self.mask_layer);
             // 이전 레이어 모드에서 남은 속도/정지 상태를 초기화
             appkit::layer_set_speed(&self.mask_layer, 1.0);
-            appkit::layer_add_frame_animation(&self.mask_layer, &self.frames, n * BASE_FRAME_SECS);
+            appkit::layer_add_frame_animation(&self.mask_layer, &frames, n * BASE_FRAME_SECS);
             appkit::layer_add_sublayer(&host, &self.tint_layer);
         });
         // 버튼에는 폭만 차지하는 빈 이미지를 둔다.
-        appkit::set_image(&self.button, &self.placeholder);
+        drop(frames);
+        appkit::set_image(&self.button, &self.placeholder.borrow());
         self.dark.set(None);
         self.speed.set(1.0);
         self.update_layer_geometry();
@@ -96,8 +126,9 @@ impl Runner {
             appkit::layer_remove_all_animations(&self.mask_layer);
             appkit::layer_remove_from_superlayer(&self.tint_layer);
         });
-        let idx = self.frame_idx.get() % self.frames.len().max(1);
-        if let Some(f) = self.frames.get(idx) {
+        let frames = self.frames.borrow();
+        let idx = self.frame_idx.get() % frames.len().max(1);
+        if let Some(f) = frames.get(idx) {
             appkit::set_image(&self.button, f);
         }
     }
@@ -105,7 +136,7 @@ impl Runner {
     /// 레이어 위치(버튼 가운데)와 색(메뉴 막대 밝기)을 맞춘다. 1초마다 호출.
     fn update_layer_geometry(&self) {
         let bounds = appkit::view_bounds(&self.button);
-        let s = self.icon_size;
+        let s = self.icon_size.get();
         let frame = Rect {
             origin: Point {
                 x: ((bounds.size.width - s.width) / 2.0).max(0.0).round(),
@@ -145,11 +176,77 @@ impl Runner {
 
     /// 이미지 모드: 다음 프레임으로.
     pub fn next_frame(&self) {
-        if self.mode.get() != Some(Mode::Image) || self.frames.is_empty() {
+        let frames = self.frames.borrow();
+        if self.mode.get() != Some(Mode::Image) || frames.is_empty() {
             return;
         }
-        let idx = (self.frame_idx.get() + 1) % self.frames.len();
+        let idx = (self.frame_idx.get() + 1) % frames.len();
         self.frame_idx.set(idx);
-        appkit::set_image(&self.button, &self.frames[idx]);
+        appkit::set_image(&self.button, &frames[idx]);
     }
+}
+
+// ── 사용자 러너 이미지 ─────────────────────────────────────────────────
+
+/// 사용자 이미지 개수 · 파일 크기 제한
+const CUSTOM_MIN_FRAMES: usize = 2;
+const CUSTOM_MAX_FRAMES: usize = 30;
+const CUSTOM_MAX_BYTES: u64 = 512 * 1024;
+
+const CUSTOM_README: &str = "\
+RunCat 사용자 러너 이미지
+
+이 폴더에 애니메이션 프레임 PNG 를 넣고, 메뉴 → 설정 → 러너 모양 → 사용자 이미지 를 고르세요.
+
+- 파일 이름 순서대로 재생됩니다 (예: frame_0.png, frame_1.png, ...). 2 ~ 30장.
+- 투명 배경 PNG. 색은 무시되고 모양(불투명한 부분)만 쓰여 메뉴 막대 색(흰색/검정)으로 칠해집니다.
+- 높이는 16pt 로 맞춰집니다. 32px 높이(Retina 2배)로 만들면 가장 선명합니다.
+- 모든 프레임의 크기를 같게 하세요. 파일 하나는 512KB 이하.
+- 이미지를 바꾼 뒤에는 메뉴에서 '사용자 이미지' 를 다시 고르면 새로 읽습니다.
+";
+
+pub fn custom_dir() -> Option<std::path::PathBuf> {
+    crate::notify::support_path("runner")
+}
+
+/// 폴더를 만들고(안내문 포함) Finder 로 연다.
+pub fn open_custom_folder() {
+    let Some(dir) = custom_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let readme = dir.join("사용법.txt");
+    if !readme.exists() {
+        let _ = std::fs::write(&readme, CUSTOM_README);
+    }
+    appkit::open_path(&dir);
+}
+
+/// 사용자 폴더의 PNG 프레임을 이름 순으로 읽는다. 실패하면 사용자에게 보여 줄 이유.
+pub fn load_custom_frames(height: f64) -> Result<Vec<Id>, String> {
+    let dir = custom_dir().ok_or("홈 폴더를 찾을 수 없습니다.")?;
+    let hint = format!("폴더: {}\n(메뉴 → 설정 → 러너 모양 → 사용자 이미지 폴더 열기… 의 사용법.txt 참고)", dir.display());
+    let entries = std::fs::read_dir(&dir).map_err(|_| format!("폴더가 없습니다.\n{hint}"))?;
+    let mut paths: Vec<_> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) && p.is_file())
+        .collect();
+    paths.sort();
+    if paths.len() < CUSTOM_MIN_FRAMES || paths.len() > CUSTOM_MAX_FRAMES {
+        return Err(format!(
+            "PNG 파일이 {}장 있습니다. {CUSTOM_MIN_FRAMES} ~ {CUSTOM_MAX_FRAMES}장이 필요합니다.\n{hint}",
+            paths.len()
+        ));
+    }
+    let mut frames = Vec::with_capacity(paths.len());
+    for p in &paths {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX);
+        if size > CUSTOM_MAX_BYTES {
+            return Err(format!("{name} 이(가) 너무 큽니다 (512KB 이하).\n{hint}"));
+        }
+        let bytes = std::fs::read(p).map_err(|_| format!("{name} 을(를) 읽을 수 없습니다.\n{hint}"))?;
+        let img = appkit::image_from_png(&bytes, None, Some(height), true)
+            .ok_or_else(|| format!("{name} 은(는) 올바른 PNG 가 아닙니다.\n{hint}"))?;
+        frames.push(img);
+    }
+    Ok(frames)
 }

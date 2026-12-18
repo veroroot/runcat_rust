@@ -44,12 +44,25 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
 
 #### 사용량 경고 알림
 
-한도 막대(예: Claude 5h, Codex 주간, Cursor 플랜)가 **80%**, **95%** 를 넘으면 macOS 알림을 보냅니다.
+한도 막대(예: Claude 5h, Codex 주간, Cursor 플랜)가 기준(기본 **80%**, **95%**)을 넘으면 macOS 알림을 보냅니다.
 
 - 같은 한도 창에서는 기준마다 한 번만 알리고, 한도가 리셋되면 다시 알립니다.
   알림 기록은 `~/Library/Application Support/RunCat-Rust/alerts.json` 에 저장되어 RunCat 을 다시 켜도 중복 알림이 없습니다.
-- 첫 알림 때 macOS가 알림 허용을 묻습니다. 끄려면 메뉴 → **설정** → **AI 사용량 경고 알림** 체크 해제.
+- 기준은 메뉴 → **설정** → **알림**에서 고릅니다: `80% · 95%`(기본) / `70% · 90%` / `50% · 80% · 95%` / `95% 만`.
+  끄려면 같은 메뉴의 **AI 사용량 경고** 체크 해제.
+- **알림을 누르면** 해당 서비스의 사용량 페이지가 브라우저로 열립니다
+  (claude.ai/settings/usage, chatgpt.com/codex/settings/usage, cursor.com/dashboard).
+- 첫 알림 때 macOS가 알림 허용을 묻습니다.
 - `/Applications/RunCat.app` 으로 실행하면 앱 이름(RunCat)으로, `cargo run` 으로 실행하면 `osascript`(스크립트 편집기) 알림으로 표시됩니다.
+
+#### CPU 고온 · 배터리 부족 알림
+
+설정 → 알림 → **CPU 고온 · 배터리 부족** (기본 켬)
+
+- CPU 온도가 **100°C 이상으로 3분 넘게** 유지되면 알립니다 (이후 1시간 동안은 다시 알리지 않음).
+  Apple Silicon 은 무거운 작업 중 90°C 대가 흔해서 기준을 높게 잡았습니다.
+- 배터리 사용 중 **20%**, **10%** 아래로 내려가면 한 번씩 알립니다. 충전하면 다음 방전 때 다시 알립니다.
+- 10초마다 확인하며, 화면이 꺼져 있을 때는 확인하지 않습니다.
 
 색상 경고(70% 주황 / 85% 빨강, 온도 70/85°C, 배터리 20/10%, 충전 중 80% 이상 초록), 메뉴 닫힘 시 최소 수집,
 화면 꺼짐 시 절전 주기(애니메이션 5초 / 수집 15초), 배터리 사용 시 수집 주기 2초 등 전력 최적화도 그대로 옮겼습니다.
@@ -95,9 +108,19 @@ open /Applications/RunCat.app                # 실행
 
 메뉴 구성 (RunCatNeo 대시보드를 참고해 정리):
 
-- 항목마다 SF Symbol 아이콘 (CPU · GPU · 팬 · 메모리 · 디스크 · 네트워크 · AI 서비스 …)
+- 항목마다 SF Symbol 아이콘 (CPU · GPU · 팬 · 메모리 · 디스크 · 네트워크 …)
+- AI 서비스는 각 서비스 대표 로고를 단순화해 직접 그린 표식 (Claude 주황 별, Codex 꽃 매듭, Cursor 큐브)
 - 그래프에 CPU · GPU 와 함께 **메모리** 사용률 선(보라) 추가
-- **설정** 하위 메뉴: AI 사용량 경고 알림 / 메뉴 막대 표시 / 로그인 시 자동 실행
+- **설정** 하위 메뉴: 알림 / 메뉴 막대 표시 / 러너 모양 / 로그인 시 자동 실행
+- 고양이 아이콘과 메뉴 막대 지표는 ⌘ 를 누른 채 드래그해 위치를 바꿀 수 있고, 재시작해도 그 위치가 유지됩니다.
+
+**러너 모양**: 설정 → 러너 모양에서 기본 고양이 대신 직접 만든 PNG 애니메이션을 쓸 수 있습니다.
+
+1. **사용자 이미지 폴더 열기…** → `~/Library/Application Support/RunCat-Rust/runner/` 가 열립니다.
+2. 프레임 PNG 를 이름 순서대로 넣습니다 (예: `frame_0.png` ~ `frame_4.png`, 2 ~ 30장, 장당 512KB 이하).
+   투명 배경에 모양만 있으면 되고, 색은 메뉴 막대 색(흰색/검정)으로 바뀝니다. 높이 32px 이 가장 선명합니다.
+3. **사용자 이미지**를 고르면 적용됩니다. 이미지를 바꾼 뒤에도 다시 고르면 새로 읽습니다.
+   읽지 못하면 이유를 알려 주고 기본 고양이로 돌아갑니다.
 
 **메뉴 막대 표시**: 설정 → **메뉴 막대 표시**에서 고양이 옆에 보일 지표를 골라 켭니다 (기본은 모두 꺼짐).
 
@@ -162,7 +185,7 @@ CODESIGN_IDENTITY="RunCat Local" ./scripts/bundle.sh
 
 - 종료: 메뉴의 **종료** (또는 메뉴를 연 상태에서 ⌘Q)
 - 제거: 메뉴 → 설정 → **로그인 시 자동 실행** 체크 해제 → 종료 → `rm -rf /Applications/RunCat.app`
-  (경고 알림 기록까지 지우려면 `rm -rf ~/Library/Application\ Support/RunCat-Rust`)
+  (경고 알림 기록 · 사용자 러너 이미지까지 지우려면 `rm -rf ~/Library/Application\ Support/RunCat-Rust`)
 
 ### 중복 실행 방지
 
@@ -179,7 +202,8 @@ src/
   controller.rs    메뉴바 아이콘·메뉴·타이머 (원본 MonitorApp), objc2 define_class
   appkit.rs        AppKit 호출을 모아 둔 얇은 래퍼 (msg_send!)
   runner.rs        고양이 애니메이션 (Core Animation 레이어 / 이미지 교체)
-  notify.rs        AI 사용량 경고 알림 (UserNotifications / osascript)
+  notify.rs        AI 사용량 · 고온 · 배터리 알림 (UserNotifications / osascript)
+  logos.rs         Claude / Codex / Cursor 표식 아이콘 렌더링 (tiny-skia)
   graph.rs         CPU/GPU/메모리 스파크라인 PNG 렌더링 (tiny-skia)
   format.rs        막대/숫자 포맷, 애니메이션 간격
   ffi.rs           CoreFoundation / IOKit FFI 선언과 헬퍼
@@ -216,4 +240,6 @@ scripts/bundle.sh  .app 번들 생성
   - `assets/frames/*.png`(고양이 애니메이션 프레임)와 `assets/AppIcon.icns`는 원본 저장소에서 가져온 파일입니다.
 - **UI 참고:** [runcat-dev/RunCatNeo](https://github.com/runcat-dev/RunCatNeo) (Apache-2.0) — 항목별 아이콘 구성,
   메뉴 막대 지표 표시, 레이어 기반 애니메이션 아이디어를 참고했습니다. 코드·이미지는 가져오지 않았습니다.
+- **AI 서비스 표식:** Claude · Codex(OpenAI) · Cursor 로고는 각 회사의 상표입니다. 메뉴에서 서비스를 구분하는 용도로만
+  모양을 단순화해 직접 그렸으며(`src/logos.rs`), 원본 로고 파일은 포함하지 않습니다.
 - **AI 사용량 API 참고:** [steipete/CodexBar](https://github.com/steipete/CodexBar) — Claude / Codex / Cursor 사용량 엔드포인트와 응답 형식 확인에 참고했습니다.

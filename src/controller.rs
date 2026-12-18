@@ -80,7 +80,7 @@ impl BarMetric {
             BarMetric::Gpu => "square.stack.3d.up",
             BarMetric::Mem => "memorychip",
             BarMetric::Net => "network",
-            BarMetric::Ai(_) => "sparkles",
+            BarMetric::Ai(_) => "sparkles", // 실제로는 서비스 로고를 쓴다 (setup)
         }
     }
 }
@@ -120,9 +120,27 @@ fn ago(unix: i64) -> String {
     }
 }
 
-/// 저장된 "AI 사용량 경고 알림" 설정 (기본: 켬).
-pub fn ai_alerts_enabled() -> bool {
-    appkit::defaults_bool(KEY_AI_ALERTS, true)
+const KEY_ALERT_PRESET: &str = "aiAlertPreset";
+const KEY_SYS_ALERTS: &str = "systemAlerts";
+const KEY_CUSTOM_RUNNER: &str = "customRunner";
+
+/// 저장된 알림 설정을 공유 상태에 반영한다. 백그라운드 스레드가 첫 결과를 내기 전에 호출.
+pub fn load_alert_settings(shared: &Shared) {
+    shared.ai_alerts.store(appkit::defaults_bool(KEY_AI_ALERTS, true), Ordering::Relaxed);
+    let preset = usize::try_from(appkit::defaults_int(KEY_ALERT_PRESET)).unwrap_or(0);
+    shared.alert_preset.store(preset.min(notify::ALERT_PRESETS.len() - 1), Ordering::Relaxed);
+    shared.sys_alerts.store(appkit::defaults_bool(KEY_SYS_ALERTS, true), Ordering::Relaxed);
+}
+
+/// AI 서비스 표식 아이콘 (16pt)
+fn ai_logo(provider: &str) -> Option<Id> {
+    let (png, template) = crate::logos::png(provider)?;
+    appkit::image_from_png(&png, Some(Size { width: 16.0, height: 16.0 }), None, template)
+}
+
+/// 기본 고양이 프레임
+fn default_frames() -> Vec<Id> {
+    FRAME_PNGS.iter().filter_map(|png| appkit::image_from_png(png, None, Some(ICON_HEIGHT), true)).collect()
 }
 
 /// 콜백에서 패닉이 Objective-C 경계를 넘지 않도록 막는다 (원본 `_safe_callback`).
@@ -360,8 +378,11 @@ impl Items {
         icon(&self.disk, &["internaldrive"]);
         icon(&self.net, &["network"]);
         icon(&self.ol_model, &["brain", "cpu"]);
-        for rows in &self.ai {
-            icon(&rows.title, &["sparkles"]);
+        for (rows, name) in self.ai.iter().zip(ai::PROVIDERS) {
+            match ai_logo(name) {
+                Some(logo) => appkit::set_item_image(&rows.title, Some(&logo)),
+                None => icon(&rows.title, &["sparkles"]),
+            }
         }
     }
 }
@@ -382,6 +403,11 @@ pub struct Ivars {
     login_item_error: Cell<Option<&'static str>>,
     /// 설정 하위 메뉴 항목
     ai_alerts_item: Id,
+    /// 경고 기준 선택 항목들 (ALERT_PRESETS 순서)
+    preset_items: Vec<Id>,
+    sys_alerts_item: Id,
+    /// 러너 모양: [기본 고양이, 사용자 이미지]
+    runner_items: [Id; 2],
     /// "메뉴 막대 표시" 하위 메뉴 항목들 (BAR_METRICS 순서)
     bar_items: Vec<Id>,
     /// 항목별 켜짐 여부 (BAR_METRICS 순서)
@@ -422,6 +448,26 @@ define_class!(
         #[unsafe(method(toggleAiAlerts:))]
         fn on_toggle_ai_alerts(&self, _sender: &AnyObject) {
             guard(|| self.toggle_ai_alerts());
+        }
+
+        #[unsafe(method(selectAlertPreset:))]
+        fn on_select_alert_preset(&self, sender: &AnyObject) {
+            guard(|| self.select_alert_preset(appkit::item_tag(sender)));
+        }
+
+        #[unsafe(method(toggleSystemAlerts:))]
+        fn on_toggle_system_alerts(&self, _sender: &AnyObject) {
+            guard(|| self.toggle_system_alerts());
+        }
+
+        #[unsafe(method(selectRunner:))]
+        fn on_select_runner(&self, sender: &AnyObject) {
+            guard(|| self.select_runner(appkit::item_tag(sender) == 1, true));
+        }
+
+        #[unsafe(method(openRunnerFolder:))]
+        fn on_open_runner_folder(&self, _sender: &AnyObject) {
+            guard(crate::runner::open_custom_folder);
         }
 
         #[unsafe(method(toggleBarMetric:))]
@@ -466,8 +512,7 @@ define_class!(
 
 impl Controller {
     pub fn new(mtm: MainThreadMarker, shared: Arc<Shared>) -> Retained<Self> {
-        let frames: Vec<Id> =
-            FRAME_PNGS.iter().filter_map(|png| appkit::image_from_png(png, None, Some(ICON_HEIGHT), true)).collect();
+        let frames = default_frames();
         let status_item = appkit::new_status_item();
         let button = appkit::status_item_button(&status_item);
 
@@ -484,6 +529,9 @@ impl Controller {
             login_item: appkit::new_info_item(),
             login_item_error: Cell::new(None),
             ai_alerts_item: appkit::new_info_item(),
+            preset_items: notify::ALERT_PRESETS.iter().map(|_| appkit::new_info_item()).collect(),
+            sys_alerts_item: appkit::new_info_item(),
+            runner_items: [appkit::new_info_item(), appkit::new_info_item()],
             bar_items: BAR_METRICS.iter().map(|_| appkit::new_info_item()).collect(),
             bar_on: RefCell::new(vec![false; BAR_METRICS.len()]),
             metrics_status: RefCell::new(None),
@@ -516,9 +564,51 @@ impl Controller {
         appkit::set_enabled(&settings, true);
         appkit::set_item_image(&settings, appkit::symbol("gearshape").as_deref());
         let submenu = appkit::new_menu();
-        appkit::set_action(&iv.ai_alerts_item, sel!(toggleAiAlerts:), self.target());
-        appkit::set_title(&iv.ai_alerts_item, "AI 사용량 경고 알림 (80% · 95%)");
-        appkit::set_item_image(&iv.ai_alerts_item, appkit::symbol("bell").as_deref());
+        let sub = |title: &str, symbol: &str| {
+            let item = appkit::new_info_item();
+            appkit::set_title(&item, title);
+            appkit::set_enabled(&item, true);
+            appkit::set_item_image(&item, appkit::symbol(symbol).as_deref());
+            let menu = appkit::new_menu();
+            appkit::set_submenu(&item, &menu);
+            (item, menu)
+        };
+        let action = |item: &Id, title: &str, sel: objc2::runtime::Sel, tag: isize| {
+            appkit::set_title(item, title);
+            appkit::set_action(item, sel, self.target());
+            appkit::set_tag(item, tag);
+            appkit::set_enabled(item, true);
+        };
+
+        // 알림 하위 메뉴: AI 경고 켜기/끄기 + 기준 + 고온 · 배터리
+        let (alerts_parent, alerts_menu) = sub("알림", "bell");
+        action(&iv.ai_alerts_item, "AI 사용량 경고", sel!(toggleAiAlerts:), 0);
+        appkit::menu_add(&alerts_menu, &iv.ai_alerts_item);
+        for (i, (item, (title, _))) in iv.preset_items.iter().zip(notify::ALERT_PRESETS).enumerate() {
+            action(item, &format!("    기준 {title}"), sel!(selectAlertPreset:), i as isize);
+            appkit::menu_add(&alerts_menu, item);
+        }
+        appkit::menu_add(&alerts_menu, &appkit::separator());
+        action(
+            &iv.sys_alerts_item,
+            &format!("CPU 고온 ({:.0}°C 이상 3분) · 배터리 부족 (20% · 10%)", notify::HOT_TEMP),
+            sel!(toggleSystemAlerts:),
+            0,
+        );
+        appkit::menu_add(&alerts_menu, &iv.sys_alerts_item);
+
+        // 러너 모양 하위 메뉴
+        let (runner_parent, runner_menu) = sub("러너 모양", "hare");
+        action(&iv.runner_items[0], "기본 고양이", sel!(selectRunner:), 0);
+        action(&iv.runner_items[1], "사용자 이미지", sel!(selectRunner:), 1);
+        let open_folder = appkit::new_info_item();
+        action(&open_folder, "사용자 이미지 폴더 열기…", sel!(openRunnerFolder:), 0);
+        appkit::set_item_image(&open_folder, appkit::symbol("folder").as_deref());
+        for item in [&iv.runner_items[0], &iv.runner_items[1]] {
+            appkit::menu_add(&runner_menu, item);
+        }
+        appkit::menu_add(&runner_menu, &appkit::separator());
+        appkit::menu_add(&runner_menu, &open_folder);
         // 메뉴 막대 표시 하위 메뉴
         let bar_parent = appkit::new_info_item();
         appkit::set_title(&bar_parent, "메뉴 막대 표시");
@@ -527,7 +617,11 @@ impl Controller {
         let bar_menu = appkit::new_menu();
         for (i, (metric, item)) in BAR_METRICS.iter().zip(&iv.bar_items).enumerate() {
             appkit::set_title(item, &metric.title());
-            appkit::set_item_image(item, appkit::symbol(metric.symbol()).as_deref());
+            let image = match metric {
+                BarMetric::Ai(i) => ai_logo(ai::PROVIDERS[*i]),
+                _ => appkit::symbol(metric.symbol()),
+            };
+            appkit::set_item_image(item, image.as_deref());
             appkit::set_action(item, sel!(toggleBarMetric:), self.target());
             appkit::set_tag(item, i as isize);
             appkit::set_enabled(item, true);
@@ -539,8 +633,7 @@ impl Controller {
         appkit::set_submenu(&bar_parent, &bar_menu);
         appkit::set_action(&iv.login_item, sel!(toggleLoginItem:), self.target());
         appkit::set_item_image(&iv.login_item, appkit::symbol("arrow.right.circle").as_deref());
-        appkit::set_enabled(&iv.ai_alerts_item, true);
-        for item in [&iv.ai_alerts_item, &bar_parent, &iv.login_item] {
+        for item in [&alerts_parent, &bar_parent, &runner_parent, &iv.login_item] {
             appkit::menu_add(&submenu, item);
         }
         appkit::set_submenu(&settings, &submenu);
@@ -552,9 +645,18 @@ impl Controller {
         appkit::status_item_set_menu(&iv.status_item, &iv.menu);
 
         // 저장된 설정 적용
-        let ai_alerts = self.shared().ai_alerts.load(Ordering::Relaxed);
-        appkit::set_checked(&iv.ai_alerts_item, ai_alerts);
+        // (알림 설정은 main 에서 load_alert_settings 로 이미 읽어 둠)
+        appkit::set_checked(&iv.ai_alerts_item, self.shared().ai_alerts.load(Ordering::Relaxed));
+        appkit::set_checked(&iv.sys_alerts_item, self.shared().sys_alerts.load(Ordering::Relaxed));
+        self.refresh_alert_items();
         notify::init(appkit::running_from_app_bundle());
+        appkit::status_item_set_autosave_name(&iv.status_item, "RunCatRunner");
+        if appkit::defaults_bool(KEY_CUSTOM_RUNNER, false) {
+            // 저장된 사용자 이미지를 못 읽으면 조용히 기본 고양이로 (시작 시 대화상자는 띄우지 않음)
+            self.select_runner(true, false);
+        } else {
+            self.select_runner(false, false);
+        }
         let legacy = appkit::defaults_bool(KEY_METRICS_BAR_LEGACY, false);
         {
             let mut on = iv.bar_on.borrow_mut();
@@ -618,6 +720,66 @@ impl Controller {
         self.shared().ai_alerts.store(on, Ordering::Relaxed);
         appkit::defaults_set_bool(KEY_AI_ALERTS, on);
         appkit::set_checked(&iv.ai_alerts_item, on);
+        self.refresh_alert_items();
+    }
+
+    fn select_alert_preset(&self, tag: isize) {
+        let Ok(idx) = usize::try_from(tag) else { return };
+        if idx >= notify::ALERT_PRESETS.len() {
+            return;
+        }
+        self.shared().alert_preset.store(idx, Ordering::Relaxed);
+        appkit::defaults_set_int(KEY_ALERT_PRESET, idx as isize);
+        self.refresh_alert_items();
+    }
+
+    /// 기준 항목: 선택된 것에 체크, AI 경고가 꺼져 있으면 비활성화
+    fn refresh_alert_items(&self) {
+        let iv = self.ivars();
+        let enabled = self.shared().ai_alerts.load(Ordering::Relaxed);
+        let selected = self.shared().alert_preset.load(Ordering::Relaxed);
+        for (i, item) in iv.preset_items.iter().enumerate() {
+            appkit::set_checked(item, i == selected);
+            appkit::set_enabled(item, enabled);
+        }
+    }
+
+    fn toggle_system_alerts(&self) {
+        let on = !self.shared().sys_alerts.load(Ordering::Relaxed);
+        self.shared().sys_alerts.store(on, Ordering::Relaxed);
+        appkit::defaults_set_bool(KEY_SYS_ALERTS, on);
+        appkit::set_checked(&self.ivars().sys_alerts_item, on);
+    }
+
+    /// 러너 모양 선택. `custom` 이면 사용자 폴더의 PNG 를 읽고, 실패하면 기본 고양이로 돌아간다.
+    /// `interactive`: 메뉴에서 고른 경우 — 실패 이유를 대화상자로 알려 준다.
+    fn select_runner(&self, custom: bool, interactive: bool) {
+        let iv = self.ivars();
+        let frames = if custom {
+            match crate::runner::load_custom_frames(ICON_HEIGHT) {
+                Ok(f) => Some(f),
+                Err(msg) => {
+                    if interactive {
+                        let app = appkit::shared_app();
+                        appkit::show_alert(&app, "사용자 이미지를 불러오지 못했습니다.", &msg);
+                    }
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let use_custom = frames.is_some();
+        let frames = frames.unwrap_or_else(default_frames);
+        if let Some(r) = &iv.runner {
+            r.set_frames(frames);
+        }
+        if interactive || !custom {
+            appkit::defaults_set_bool(KEY_CUSTOM_RUNNER, use_custom);
+        }
+        appkit::set_checked(&iv.runner_items[0], !use_custom);
+        appkit::set_checked(&iv.runner_items[1], use_custom);
+        self.schedule_animation(0.1);
     }
 
     fn toggle_bar_metric(&self, tag: isize) {
@@ -653,6 +815,7 @@ impl Controller {
         match (any, slot.is_some()) {
             (true, false) => {
                 let item = appkit::new_status_item();
+                appkit::status_item_set_autosave_name(&item, "RunCatMetrics");
                 if let Some(button) = appkit::status_item_button(&item) {
                     *slot = Some((item, button));
                 }

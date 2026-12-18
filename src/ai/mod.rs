@@ -173,7 +173,11 @@ pub fn run(shared: Arc<Shared>) {
                 let (status, next, block) = merge(&s.ai[i], result);
                 // 새로 받은 값으로만 경고 판단 (이전 값 유지 중이면 stale 이라 건너뜀)
                 let pending = match &status {
-                    AiStatus::Ok(u) => alerts.check(PROVIDERS[i], u),
+                    AiStatus::Ok(u) => alerts.check(
+                        PROVIDERS[i],
+                        u,
+                        notify::preset_thresholds(shared.alert_preset.load(Ordering::Relaxed)),
+                    ),
                     _ => Vec::new(),
                 };
                 s.ai[i] = status;
