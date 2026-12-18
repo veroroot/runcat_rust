@@ -36,6 +36,10 @@ tray-icon = "0.28.0"
 # Cursor 토큰 DB 읽기 (Windows 에는 sqlite3 명령이 없다). SQLite 를 함께 빌드한다.
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 tauri-winrt-notification = "0.8.1"
+# 대시보드 · 설정 창 (전용 스레드에서 실행). OpenGL(glow) 렌더러만 쓴다.
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow"] }
+# eframe 이벤트 루프를 메인 스레드가 아닌 곳에서 돌리기 위한 Windows 확장 (eframe 과 같은 버전)
+winit = { version = "0.30.13", default-features = false }
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_Globalization",
