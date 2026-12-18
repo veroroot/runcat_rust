@@ -90,6 +90,6 @@ impl ChargerCache {
                 None => "--".to_string(),
             }
         };
-        Some(BatteryView { pct: b.pct, plugged: b.plugged, remain, watts })
+        Some(BatteryView { pct: b.pct, plugged: b.plugged, remain })
     }
 }

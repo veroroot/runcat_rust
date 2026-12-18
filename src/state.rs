@@ -32,8 +32,8 @@ pub struct NetStats {
 pub struct BatteryView {
     pub pct: f64,
     pub plugged: bool,
+    /// "충전 중: 65W" / "3시간 12분 남음" 등 (충전기 와트 포함)
     pub remain: String,
-    pub watts: i64,
 }
 
 #[derive(Clone, Copy, Default, Debug)]

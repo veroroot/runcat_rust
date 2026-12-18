@@ -116,7 +116,7 @@ impl Collector {
                     v.plugged = b.plugged;
                 }
                 None => {
-                    s.bat = Some(BatteryView { pct: b.pct, plugged: b.plugged, remain: "--".into(), watts: 0 })
+                    s.bat = Some(BatteryView { pct: b.pct, plugged: b.plugged, remain: "--".into() })
                 }
             }
         }

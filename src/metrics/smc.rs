@@ -8,6 +8,7 @@ use crate::state::Fan;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+#[allow(dead_code)] // C 레이아웃을 맞추기 위한 필드 (커널이 읽고 씀)
 struct SmcVers {
     major: u8,
     minor: u8,
@@ -18,6 +19,7 @@ struct SmcVers {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+#[allow(dead_code)] // C 레이아웃을 맞추기 위한 필드 (커널이 읽고 씀)
 struct SmcPLimit {
     version: u16,
     length: u16,
@@ -28,6 +30,7 @@ struct SmcPLimit {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+#[allow(dead_code)] // C 레이아웃을 맞추기 위한 필드 (커널이 읽고 씀)
 struct SmcKeyInfo {
     data_size: u32,
     data_type: u32,
@@ -37,6 +40,7 @@ struct SmcKeyInfo {
 /// C 의 SMCParamStruct 와 동일한 자연 정렬 레이아웃 (80 바이트).
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+#[allow(dead_code)] // C 레이아웃을 맞추기 위한 필드 (커널이 읽고 씀)
 struct SmcParam {
     key: u32,
     vers: SmcVers,
