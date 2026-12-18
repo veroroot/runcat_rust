@@ -1,4 +1,4 @@
-//! 설정 창 (⌘,). 메뉴의 "빠른 설정" 하위 메뉴와 같은 값을 한 화면에서 보여 준다.
+//! 설정 창 (⌘,). 문구는 i18n 으로 한국어 / 영어. 메뉴의 "빠른 설정" 하위 메뉴와 같은 값을 한 화면에서 보여 준다.
 //!
 //! 컨트롤의 동작(action)은 메뉴 항목과 같은 컨트롤러 메서드를 쓴다. 값이 바뀌면
 //! 컨트롤러가 `sync` 를 불러 창과 메뉴를 같은 상태로 맞춘다.
@@ -22,6 +22,7 @@ pub struct Values {
     pub ai_alerts_on: bool,
     pub preset_index: usize,
     pub sys_alerts_on: bool,
+    pub language_index: usize,
 }
 
 /// 창을 만들 때 필요한 선택지 문구
@@ -29,13 +30,17 @@ pub struct Choices<'a> {
     pub runners: Vec<&'a str>,
     pub speeds: Vec<&'a str>,
     pub bar_metrics: Vec<String>,
-    pub presets: Vec<&'a str>,
+    pub presets: Vec<String>,
     pub sys_alert_title: String,
     pub hotkey_title: String,
 }
 
+/// 언어 선택지: (저장값, 표시 이름). None = 시스템 설정 따름
+pub const LANGUAGES: [(Option<&str>, &str); 3] = [(None, "자동 / Auto"), (Some("ko"), "한국어"), (Some("en"), "English")];
+
 pub struct SettingsWindow {
     window: Id,
+    language: Id,
     login: Id,
     hotkey: Id,
     dashboard: Id,
@@ -89,40 +94,48 @@ impl SettingsWindow {
         };
 
         // 일반
-        header(&mut l, "일반");
-        let login = l.put(appkit::new_checkbox("로그인 시 자동 실행", target, sel!(toggleLoginItem:), 0, zero), INDENT, 360.0, 20.0);
+        header(&mut l, crate::i18n::t("일반", "General"));
+        let login = l.put(appkit::new_checkbox(crate::i18n::t("로그인 시 자동 실행", "Launch at login"), target, sel!(toggleLoginItem:), 0, zero), INDENT, 360.0, 20.0);
         l.advance(24.0);
         let hotkey = l.put(appkit::new_checkbox(&c.hotkey_title, target, sel!(toggleHotkey:), 0, zero), INDENT, 360.0, 20.0);
         l.advance(24.0);
         let dashboard = l.put(
-            appkit::new_checkbox("대시보드 카드로 보기 (끄면 글자 메뉴)", target, sel!(toggleDashboard:), 0, zero),
+            appkit::new_checkbox(crate::i18n::t("대시보드 카드로 보기 (끄면 글자 메뉴)", "Show dashboard card (off: text menu)"), target, sel!(toggleDashboard:), 0, zero),
             INDENT,
             360.0,
             20.0,
         );
-        l.advance(34.0);
+        l.advance(30.0);
+        l.put(appkit::new_label("언어 / Language", &label_font, &normal, appkit::ALIGN_LEFT, zero), INDENT, LABEL_W, 20.0);
+        let language = l.put(
+            appkit::new_popup(&LANGUAGES.map(|x| x.1), target, sel!(settingsLanguage:), zero),
+            INDENT + LABEL_W,
+            180.0,
+            26.0,
+        );
+        l.advance(36.0);
 
         // 러너
-        header(&mut l, "러너");
-        l.put(appkit::new_label("모양", &label_font, &normal, appkit::ALIGN_LEFT, zero), INDENT, LABEL_W, 20.0);
+        header(&mut l, crate::i18n::t("러너", "Runner"));
+        l.put(appkit::new_label(crate::i18n::t("모양", "Shape"), &label_font, &normal, appkit::ALIGN_LEFT, zero), INDENT, LABEL_W, 20.0);
         let runner = l.put(appkit::new_popup(&c.runners, target, sel!(settingsRunner:), zero), INDENT + LABEL_W, 180.0, 26.0);
         l.advance(30.0);
-        l.put(appkit::new_label("달리는 속도 기준", &label_font, &normal, appkit::ALIGN_LEFT, zero), INDENT, LABEL_W, 20.0);
+        l.put(appkit::new_label(crate::i18n::t("달리는 속도 기준", "Speed follows"), &label_font, &normal, appkit::ALIGN_LEFT, zero), INDENT, LABEL_W, 20.0);
         let speed = l.put(appkit::new_popup(&c.speeds, target, sel!(settingsSpeed:), zero), INDENT + LABEL_W, 240.0, 26.0);
         l.advance(32.0);
         let status_color = l.put(
-            appkit::new_checkbox("상태 색 표시 (경고 시 주황 · 빨강)", target, sel!(toggleStatusColor:), 0, zero),
+            appkit::new_checkbox(crate::i18n::t("상태 색 표시 (경고 시 주황 · 빨강)", "Status color (orange / red on warnings)"), target, sel!(toggleStatusColor:), 0, zero),
             INDENT,
             360.0,
             20.0,
         );
         l.advance(24.0);
-        help(&mut l, "빨강: AI 한도 95% · CPU 100°C 이상 · 배터리 10% 이하 / 주황: 80% · 90°C · 20%");
-        l.put(appkit::new_button("사용자 이미지 폴더 열기…", target, sel!(openRunnerFolder:), zero), INDENT - 6.0, 200.0, 28.0);
+        help(&mut l, crate::i18n::t("빨강: AI 한도 95% · CPU 100°C 이상 · 배터리 10% 이하 / 주황: 80% · 90°C · 20%", "Red: AI limit 95% · CPU 100°C+ · battery 10% or less / Orange: 80% · 90°C · 20%"));
+        l.put(appkit::new_button(crate::i18n::t("사용자 이미지 폴더 열기…", "Open Custom Images Folder…"), target, sel!(openRunnerFolder:), zero), INDENT - 6.0, 200.0, 28.0);
         l.advance(42.0);
 
         // 메뉴 막대 표시 (2열)
-        header(&mut l, "메뉴 막대 표시");
+        header(&mut l, crate::i18n::t("메뉴 막대 표시", "Menu Bar Display"));
         let mut bars = Vec::new();
         let col_w = (W - INDENT - LEFT) / 2.0;
         for (i, title) in c.bar_metrics.iter().enumerate() {
@@ -136,19 +149,19 @@ impl SettingsWindow {
         l.advance(10.0);
 
         // 알림
-        header(&mut l, "알림");
+        header(&mut l, crate::i18n::t("알림", "Notifications"));
         let ai_alerts = l.put(
-            appkit::new_checkbox("AI 사용량 경고 (한도 사용률이 기준 이상일 때)", target, sel!(toggleAiAlerts:), 0, zero),
+            appkit::new_checkbox(crate::i18n::t("AI 사용량 경고 (한도 사용률이 기준 이상일 때)", "AI usage alerts (when a limit reaches the threshold)"), target, sel!(toggleAiAlerts:), 0, zero),
             INDENT,
             380.0,
             20.0,
         );
         l.advance(26.0);
-        l.put(appkit::new_label("기준", &label_font, &normal, appkit::ALIGN_LEFT, zero), INDENT + 20.0, LABEL_W - 20.0, 20.0);
-        let preset = l.put(appkit::new_popup(&c.presets, target, sel!(settingsPreset:), zero), INDENT + LABEL_W, 200.0, 26.0);
+        l.put(appkit::new_label(crate::i18n::t("기준", "Threshold"), &label_font, &normal, appkit::ALIGN_LEFT, zero), INDENT + 20.0, LABEL_W - 20.0, 20.0);
+        let preset = l.put(appkit::new_popup(&c.presets.iter().map(String::as_str).collect::<Vec<_>>(), target, sel!(settingsPreset:), zero), INDENT + LABEL_W, 200.0, 26.0);
         l.advance(30.0);
-        help(&mut l, "대상: Claude · Codex 5시간 / 주간 한도, Cursor 월 플랜 한도");
-        help(&mut l, "한도마다 기준을 처음 넘을 때 1번, 한도가 리셋되면 다시 알림. 알림을 누르면 사용량 페이지가 열립니다.");
+        help(&mut l, crate::i18n::t("대상: Claude · Codex 5시간 / 주간 한도, Cursor 월 플랜 한도", "Limits: Claude · Codex 5-hour / weekly, Cursor monthly plan"));
+        help(&mut l, crate::i18n::t("한도마다 기준을 처음 넘을 때 1번, 한도가 리셋되면 다시 알림. 알림을 누르면 사용량 페이지가 열립니다.", "Once per threshold per limit, again after it resets. Click an alert to open the usage page."));
         l.advance(4.0);
         let sys_alerts =
             l.put(appkit::new_checkbox(&c.sys_alert_title, target, sel!(toggleSystemAlerts:), 0, zero), INDENT, 380.0, 20.0);
@@ -156,14 +169,14 @@ impl SettingsWindow {
 
         // 창을 만들고 위에서부터 배치
         let height = l.top;
-        let window = appkit::new_window("RunCat 설정", W, height);
+        let window = appkit::new_window(crate::i18n::t("RunCat 설정", "RunCat Settings"), W, height);
         let content = appkit::window_content_view(&window);
         for (view, x, top, w, h) in &l.items {
             appkit::set_view_frame(view, top_rect(height, *x, *top, *w, *h));
             appkit::add_subview(&content, view);
         }
 
-        Self { window, login, hotkey, dashboard, runner, speed, status_color, bars, ai_alerts, preset, sys_alerts }
+        Self { window, language, login, hotkey, dashboard, runner, speed, status_color, bars, ai_alerts, preset, sys_alerts }
     }
 
     pub fn show(&self) {
@@ -187,5 +200,6 @@ impl SettingsWindow {
         appkit::popup_select(&self.preset, v.preset_index as isize);
         appkit::set_control_enabled(&self.preset, v.ai_alerts_on);
         appkit::set_control_on(&self.sys_alerts, v.sys_alerts_on);
+        appkit::popup_select(&self.language, v.language_index as isize);
     }
 }

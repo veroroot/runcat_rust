@@ -218,15 +218,23 @@ const CUSTOM_MAX_FRAMES: usize = 30;
 const CUSTOM_MAX_BYTES: u64 = 512 * 1024;
 
 const CUSTOM_README: &str = "\
-RunCat 사용자 러너 이미지
+RunCat 사용자 러너 이미지 / RunCat custom runner images
 
-이 폴더에 애니메이션 프레임 PNG 를 넣고, 메뉴 → 설정 → 러너 모양 → 사용자 이미지 를 고르세요.
-
+[한국어]
+이 폴더에 애니메이션 프레임 PNG 를 넣고, 메뉴 → 빠른 설정 → 러너 모양 → 사용자 이미지 를 고르세요.
 - 파일 이름 순서대로 재생됩니다 (예: frame_0.png, frame_1.png, ...). 2 ~ 30장.
 - 투명 배경 PNG. 색은 무시되고 모양(불투명한 부분)만 쓰여 메뉴 막대 색(흰색/검정)으로 칠해집니다.
 - 높이는 16pt 로 맞춰집니다. 32px 높이(Retina 2배)로 만들면 가장 선명합니다.
 - 모든 프레임의 크기를 같게 하세요. 파일 하나는 512KB 이하.
 - 이미지를 바꾼 뒤에는 메뉴에서 '사용자 이미지' 를 다시 고르면 새로 읽습니다.
+
+[English]
+Put animation frame PNGs in this folder, then choose Menu → Quick Settings → Runner → Custom Images.
+- Frames play in file-name order (e.g. frame_0.png, frame_1.png, ...). 2 to 30 frames.
+- Transparent PNGs. Colors are ignored; only the shape (opaque pixels) is used, painted in the menu bar color.
+- Height is scaled to 16pt. 32px tall images (2x Retina) look sharpest.
+- Keep all frames the same size, each file 512KB or smaller.
+- After changing the images, choose 'Custom Images' again to reload them.
 ";
 
 pub fn custom_dir() -> Option<std::path::PathBuf> {
@@ -237,7 +245,7 @@ pub fn custom_dir() -> Option<std::path::PathBuf> {
 pub fn open_custom_folder() {
     let Some(dir) = custom_dir() else { return };
     let _ = std::fs::create_dir_all(&dir);
-    let readme = dir.join("사용법.txt");
+    let readme = dir.join(crate::i18n::t("사용법.txt", "README.txt"));
     if !readme.exists() {
         let _ = std::fs::write(&readme, CUSTOM_README);
     }
@@ -246,30 +254,28 @@ pub fn open_custom_folder() {
 
 /// 사용자 폴더의 PNG 프레임을 이름 순으로 읽는다. 실패하면 사용자에게 보여 줄 이유.
 pub fn load_custom_frames(height: f64) -> Result<Vec<Id>, String> {
-    let dir = custom_dir().ok_or("홈 폴더를 찾을 수 없습니다.")?;
-    let hint = format!("폴더: {}\n(메뉴 → 설정 → 러너 모양 → 사용자 이미지 폴더 열기… 의 사용법.txt 참고)", dir.display());
-    let entries = std::fs::read_dir(&dir).map_err(|_| format!("폴더가 없습니다.\n{hint}"))?;
+    let dir = custom_dir().ok_or(crate::i18n::t("홈 폴더를 찾을 수 없습니다.", "Home folder not found."))?;
+    let hint = (if crate::i18n::ko() { format!("폴더: {}\n(메뉴 → 빠른 설정 → 러너 모양 → 사용자 이미지 폴더 열기… 의 사용법.txt 참고)", dir.display()) } else { format!("Folder: {}\n(see README.txt via Menu → Quick Settings → Runner → Open Custom Images Folder…)", dir.display()) });
+    let entries = std::fs::read_dir(&dir).map_err(|_| (if crate::i18n::ko() { format!("폴더가 없습니다.\n{hint}") } else { format!("The folder does not exist.\n{hint}") }))?;
     let mut paths: Vec<_> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) && p.is_file())
         .collect();
     paths.sort();
     if paths.len() < CUSTOM_MIN_FRAMES || paths.len() > CUSTOM_MAX_FRAMES {
-        return Err(format!(
-            "PNG 파일이 {}장 있습니다. {CUSTOM_MIN_FRAMES} ~ {CUSTOM_MAX_FRAMES}장이 필요합니다.\n{hint}",
-            paths.len()
-        ));
+        let n = paths.len();
+        return Err((if crate::i18n::ko() { format!("PNG 파일이 {n}장 있습니다. {CUSTOM_MIN_FRAMES} ~ {CUSTOM_MAX_FRAMES}장이 필요합니다.\n{hint}") } else { format!("Found {n} PNG files; {CUSTOM_MIN_FRAMES} to {CUSTOM_MAX_FRAMES} are required.\n{hint}") }));
     }
     let mut frames = Vec::with_capacity(paths.len());
     for p in &paths {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX);
         if size > CUSTOM_MAX_BYTES {
-            return Err(format!("{name} 이(가) 너무 큽니다 (512KB 이하).\n{hint}"));
+            return Err((if crate::i18n::ko() { format!("{name} 이(가) 너무 큽니다 (512KB 이하).\n{hint}") } else { format!("{name} is too large (max 512KB).\n{hint}") }));
         }
-        let bytes = std::fs::read(p).map_err(|_| format!("{name} 을(를) 읽을 수 없습니다.\n{hint}"))?;
+        let bytes = std::fs::read(p).map_err(|_| (if crate::i18n::ko() { format!("{name} 을(를) 읽을 수 없습니다.\n{hint}") } else { format!("Cannot read {name}.\n{hint}") }))?;
         let img = appkit::image_from_png(&bytes, None, Some(height), true)
-            .ok_or_else(|| format!("{name} 은(는) 올바른 PNG 가 아닙니다.\n{hint}"))?;
+            .ok_or_else(|| (if crate::i18n::ko() { format!("{name} 은(는) 올바른 PNG 가 아닙니다.\n{hint}") } else { format!("{name} is not a valid PNG.\n{hint}") }))?;
         frames.push(img);
     }
     Ok(frames)

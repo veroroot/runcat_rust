@@ -112,6 +112,9 @@ open /Applications/RunCat.app                # 실행
 CPU 줄에는 온도 · 팬, GPU 줄에는 Renderer · Tiler 가 함께 나옵니다. 예전 글자 메뉴가 편하면
 빠른 설정 → **대시보드 카드로 보기** 체크를 해제하세요.
 
+**언어**: macOS 의 첫 번째 선호 언어가 한국어면 한국어, 그 외에는 영어로 표시합니다.
+설정 창 → 일반 → **언어 / Language** 에서 고정할 수 있고, 바꾸면 다시 시작한 뒤 적용됩니다.
+
 **설정 창** (메뉴 → **설정…**, ⌘,): 일반 · 러너 · 메뉴 막대 표시 · 알림을 한 화면에서 바꿉니다.
 메뉴의 **빠른 설정** 하위 메뉴와 같은 값이라 어느 쪽에서 바꿔도 서로 맞춰집니다.
 
@@ -236,6 +239,7 @@ src/
   notify.rs        AI 사용량 · 고온 · 배터리 알림 (UserNotifications / osascript)
   logos.rs         Claude / Codex / Cursor 표식 아이콘 렌더링 (tiny-skia)
   power.rs         잠자기 방지 (IOKit 전원 단언)
+  i18n.rs          한국어 / 영어 문구 선택
   dashboard.rs     메뉴 맨 위 대시보드 카드 (NSView · NSTextField · NSImageView)
   settings.rs      설정 창 (NSWindow · 체크박스 · 팝업 버튼)
   hotkey.rs        전역 단축키 ⌥⌘R (Carbon RegisterEventHotKey)

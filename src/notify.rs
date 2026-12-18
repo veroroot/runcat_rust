@@ -28,11 +28,24 @@ extern "C" {}
 
 /// 사용량 경고 기준 선택지: (메뉴 제목, 기준 %). 0번이 기본값.
 pub const ALERT_PRESETS: [(&str, &[f64]); 4] = [
-    ("80% · 95% (기본)", &[80.0, 95.0]),
+    ("80% · 95%", &[80.0, 95.0]),
     ("70% · 90%", &[70.0, 90.0]),
     ("50% · 80% · 95%", &[50.0, 80.0, 95.0]),
-    ("95% 만", &[95.0]),
+    ("95%", &[95.0]),
 ];
+
+/// 메뉴 · 설정 창에 보일 기준 이름 ("80% · 95% (기본)", "95% 만" 등)
+pub fn preset_label(idx: usize) -> String {
+    let base = ALERT_PRESETS.get(idx).map_or("", |p| p.0);
+    let single = ALERT_PRESETS.get(idx).is_some_and(|p| p.1.len() == 1);
+    match (idx, single, crate::i18n::ko()) {
+        (0, _, true) => format!("{base} (기본)"),
+        (0, _, false) => format!("{base} (default)"),
+        (_, true, true) => format!("{base} 만"),
+        (_, true, false) => format!("{base} only"),
+        _ => base.to_string(),
+    }
+}
 
 pub fn preset_thresholds(idx: usize) -> &'static [f64] {
     ALERT_PRESETS.get(idx).unwrap_or(&ALERT_PRESETS[0]).1
@@ -156,14 +169,14 @@ impl AlertTracker {
 
             if let Some(threshold) = crossed.filter(|t| *t > entry.1) {
                 entry.1 = threshold;
-                let mut body = format!("{} 한도 {:.0}% 사용", bar.label, bar.pct);
+                let mut body = (if crate::i18n::ko() { format!("{} 한도 {:.0}% 사용", bar.label, bar.pct) } else { format!("{} limit {:.0}% used", bar.label, bar.pct) });
                 if let Some(r) = bar.reset_at {
                     body.push_str(&format!(" · {}", reset_in(r)));
                 }
                 let title = if threshold >= 95.0 {
-                    format!("{provider} 사용량 거의 소진")
+                    (if crate::i18n::ko() { format!("{provider} 사용량 거의 소진") } else { format!("{provider} usage almost exhausted") })
                 } else {
-                    format!("{provider} 사용량 {threshold:.0}% 초과")
+                    (if crate::i18n::ko() { format!("{provider} 사용량 {threshold:.0}% 초과") } else { format!("{provider} usage over {threshold:.0}%") })
                 };
                 alerts.push(Alert { title, body, url: usage_url(provider).map(str::to_string) });
             }
@@ -204,8 +217,8 @@ impl SystemAlerts {
         }
         self.battery_alerted = Some(crossed);
         Some(Alert {
-            title: format!("배터리 {pct:.0}% 남음"),
-            body: "전원 어댑터를 연결하세요.".into(),
+            title: (if crate::i18n::ko() { format!("배터리 {pct:.0}% 남음") } else { format!("Battery {pct:.0}% left") }),
+            body: crate::i18n::t("전원 어댑터를 연결하세요.", "Connect the power adapter.").into(),
             url: None,
         })
     }
@@ -222,8 +235,8 @@ impl SystemAlerts {
         }
         self.hot_alerted_at = Some(now);
         Some(Alert {
-            title: format!("CPU 온도 높음 ({cpu_temp:.0}°C)"),
-            body: format!("{}분 넘게 {HOT_TEMP:.0}°C 이상입니다. 무거운 작업을 확인해 보세요.", HOT_SUSTAIN_SECS / 60),
+            title: (if crate::i18n::ko() { format!("CPU 온도 높음 ({cpu_temp:.0}°C)") } else { format!("CPU temperature high ({cpu_temp:.0}°C)") }),
+            body: (if crate::i18n::ko() { format!("{}분 넘게 {HOT_TEMP:.0}°C 이상입니다. 무거운 작업을 확인해 보세요.", HOT_SUSTAIN_SECS / 60) } else { format!("Above {HOT_TEMP:.0}°C for over {} minutes. Check for heavy workloads.", HOT_SUSTAIN_SECS / 60) }),
             url: None,
         })
     }

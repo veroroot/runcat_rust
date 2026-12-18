@@ -25,7 +25,7 @@ pub struct SleepGuard(u32);
 impl SleepGuard {
     pub fn acquire() -> Option<Self> {
         let kind = cfstr("PreventUserIdleSystemSleep");
-        let name = cfstr("RunCat: 잠자기 방지");
+        let name = cfstr("RunCat: prevent sleep");
         let mut id = 0u32;
         // SAFETY: CFString 두 개는 호출 동안 살아 있고, id 는 유효한 출력 포인터.
         let rc = unsafe {

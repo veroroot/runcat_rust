@@ -46,10 +46,10 @@ impl Kind {
         match self {
             Kind::Cpu => "CPU",
             Kind::Gpu => "GPU",
-            Kind::Mem => "메모리",
-            Kind::Disk => "디스크",
-            Kind::Battery => "배터리",
-            Kind::Net => "네트워크",
+            Kind::Mem => crate::i18n::t("메모리", "Memory"),
+            Kind::Disk => crate::i18n::t("디스크", "Disk"),
+            Kind::Battery => crate::i18n::t("배터리", "Battery"),
+            Kind::Net => crate::i18n::t("네트워크", "Network"),
         }
     }
 
@@ -189,7 +189,7 @@ impl Dashboard {
                     appkit::set_label_color(&row.value, self.tone_color(s.cpu));
                     let mut parts = vec![temp(s.thermal.cpu_temp)];
                     if let Some(f) = s.fans.first() {
-                        parts.push(format!("팬 {} RPM", thousands(f.rpm.round().max(0.0) as u64)));
+                        parts.push((if crate::i18n::ko() { format!("팬 {} RPM", thousands(f.rpm.round().max(0.0) as u64)) } else { format!("Fan {} RPM", thousands(f.rpm.round().max(0.0) as u64)) }));
                     }
                     parts.retain(|p| !p.is_empty());
                     appkit::set_label_text(&row.detail, &parts.join(" · "));
@@ -220,7 +220,7 @@ impl Dashboard {
                 Kind::Mem => {
                     appkit::set_label_text(&row.value, &format!("{:.0}%", s.mem));
                     appkit::set_label_color(&row.value, self.tone_color(s.mem));
-                    appkit::set_label_text(&row.detail, "최근 1분");
+                    appkit::set_label_text(&row.detail, crate::i18n::t("최근 1분", "Last minute"));
                     let img = png_image(
                         graph::render_spark_png(&hist(&s.history.mem), 100.0, graph::MEM_COLOR),
                         graph::SPARK_W,
@@ -258,9 +258,9 @@ impl Dashboard {
                         self.set_chart(row, img);
                     }
                     None => {
-                        appkit::set_label_text(&row.value, "없음");
+                        appkit::set_label_text(&row.value, crate::i18n::t("없음", "None"));
                         appkit::set_label_color(&row.value, &self.colors.secondary);
-                        appkit::set_label_text(&row.detail, "데스크톱 Mac");
+                        appkit::set_label_text(&row.detail, crate::i18n::t("데스크톱 Mac", "Desktop Mac"));
                         self.set_chart(row, None);
                     }
                 },

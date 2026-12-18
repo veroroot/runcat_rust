@@ -113,7 +113,7 @@ fn merge(prev: &AiStatus, result: FetchResult) -> (AiStatus, Duration, Option<Du
         Err(FetchError::Transient(msg)) => (keep_stale(prev, msg), RETRY_INTERVAL, None),
         Err(FetchError::RateLimited(secs)) => {
             let wait = Duration::from_secs(secs.max(OK_INTERVAL.as_secs()));
-            (keep_stale(prev, "요청 한도 초과 (잠시 후 재시도)".into()), wait, Some(wait))
+            (keep_stale(prev, crate::i18n::t("요청 한도 초과 (잠시 후 재시도)", "Rate limited (retrying later)").into()), wait, Some(wait))
         }
     }
 }
@@ -169,7 +169,7 @@ pub fn run(shared: Arc<Shared>) {
                 }
                 slot.last_attempt = Some(now);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| slot.provider.fetch()))
-                    .unwrap_or_else(|_| Err(FetchError::Transient("내부 오류".into())))
+                    .unwrap_or_else(|_| Err(FetchError::Transient(crate::i18n::t("내부 오류", "Internal error").into())))
                     .map(|mut u| {
                         history.record(PROVIDERS[i], &mut u, time::now_unix());
                         u

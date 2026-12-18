@@ -155,7 +155,7 @@ impl Provider for Claude {
         }
         let Some(creds) = &self.creds else { return Err(FetchError::NotConfigured) };
         if creds.expired() {
-            return Err(FetchError::Auth("토큰 만료 — claude 를 실행하면 갱신됩니다".into()));
+            return Err(FetchError::Auth(crate::i18n::t("토큰 만료 — claude 를 실행하면 갱신됩니다", "Token expired — run claude to refresh").into()));
         }
 
         let plan = creds.plan.clone();
@@ -169,7 +169,7 @@ impl Provider for Claude {
             Err(FetchError::Auth(_)) => {
                 // 다음 회차에 저장소에서 새 토큰을 다시 읽는다.
                 self.creds = None;
-                Err(FetchError::Auth("인증 실패 — claude 에서 다시 로그인하세요".into()))
+                Err(FetchError::Auth(crate::i18n::t("인증 실패 — claude 에서 다시 로그인하세요", "Auth failed — log in again in claude").into()))
             }
             Err(e) => Err(e),
         }

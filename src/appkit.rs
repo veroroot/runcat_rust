@@ -907,3 +907,49 @@ pub fn new_button(title: &str, target: &AnyObject, action: Sel, frame: Rect) -> 
         b
     }
 }
+
+pub fn defaults_string(key: &str) -> Option<String> {
+    unsafe {
+        let d = user_defaults();
+        let s: Option<Retained<NSString>> = msg_send![&*d, stringForKey: &*ns_string(key)];
+        s.map(|s| s.to_string())
+    }
+}
+
+pub fn defaults_set_string(key: &str, value: Option<&str>) {
+    unsafe {
+        let d = user_defaults();
+        match value {
+            Some(v) => {
+                let _: () = msg_send![&*d, setObject: &*ns_string(v), forKey: &*ns_string(key)];
+            }
+            None => {
+                let _: () = msg_send![&*d, removeObjectForKey: &*ns_string(key)];
+            }
+        }
+    }
+}
+
+/// 1초 뒤 다시 실행하도록 예약하고 지금 앱을 끝낸다 (중복 실행 잠금이 풀린 다음에 뜨도록).
+pub fn relaunch_app() {
+    let target = unsafe {
+        let bundle: Option<Id> = msg_send![class!(NSBundle), mainBundle];
+        let path: Option<Retained<NSString>> = bundle.and_then(|b| msg_send![&*b, bundlePath]);
+        path.map(|p| p.to_string())
+    };
+    let spawned = match target {
+        Some(app) if app.ends_with(".app") => std::process::Command::new("/bin/sh")
+            .args(["-c", "sleep 1; /usr/bin/open -n \"$0\"", app.as_str()])
+            .spawn(),
+        _ => match std::env::current_exe() {
+            Ok(exe) => std::process::Command::new("/bin/sh")
+                .args(["-c", "sleep 1; exec \"$0\""])
+                .arg(exe)
+                .spawn(),
+            Err(e) => Err(e),
+        },
+    };
+    if spawned.is_ok() {
+        terminate(&shared_app());
+    }
+}

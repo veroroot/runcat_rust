@@ -55,10 +55,10 @@ fn usage(v: &Value) -> ProviderUsage {
     let mut notes = Vec::new();
     if let Some(c) = v.get("credits") {
         if c.get("unlimited").and_then(Value::as_bool) == Some(true) {
-            notes.push("크레딧 무제한".into());
+            notes.push(crate::i18n::t("크레딧 무제한", "Unlimited credits").into());
         } else if c.get("has_credits").and_then(Value::as_bool) == Some(true) {
             if let Some(b) = num(c.get("balance")) {
-                notes.push(format!("크레딧 잔액 {b:.0}"));
+                notes.push((if crate::i18n::ko() { format!("크레딧 잔액 {b:.0}") } else { format!("Credits left {b:.0}") }));
             }
         }
     }
@@ -76,7 +76,7 @@ impl Provider for Codex {
         let token = tokens.and_then(|t| t.get("access_token")).and_then(Value::as_str).filter(|t| !t.is_empty());
         let Some(token) = token else {
             return if v.get("OPENAI_API_KEY").and_then(Value::as_str).is_some_and(|k| !k.is_empty()) {
-                Err(FetchError::Auth("API 키 로그인은 사용량 조회 불가 (ChatGPT 로그인 필요)".into()))
+                Err(FetchError::Auth(crate::i18n::t("API 키 로그인은 사용량 조회 불가 (ChatGPT 로그인 필요)", "API-key login has no usage data (ChatGPT login required)").into()))
             } else {
                 Err(FetchError::NotConfigured)
             };
@@ -90,7 +90,7 @@ impl Provider for Codex {
         }
         match get_json(USAGE_URL, &headers) {
             Ok(v) => Ok(usage(&v)),
-            Err(FetchError::Auth(_)) => Err(FetchError::Auth("토큰 만료 — codex 를 실행하면 갱신됩니다".into())),
+            Err(FetchError::Auth(_)) => Err(FetchError::Auth(crate::i18n::t("토큰 만료 — codex 를 실행하면 갱신됩니다", "Token expired — run codex to refresh").into())),
             Err(e) => Err(e),
         }
     }
