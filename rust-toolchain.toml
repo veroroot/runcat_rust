@@ -1,0 +1,6 @@
+# rustup 이 이 디렉터리에서 cargo/rustc 를 실행할 때 자동으로 이 버전을 설치·사용한다.
+# (Homebrew 등 rustup 이 아닌 설치에는 적용되지 않음 → README 참고)
+[toolchain]
+channel = "1.88.0"
+profile = "minimal"
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]

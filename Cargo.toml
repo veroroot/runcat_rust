@@ -2,7 +2,11 @@
 name = "runcat"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.77"
+# 하위 의존성(url → idna_adapter → icu_* 2.x)이 Rust 1.88 / edition 2024 를 요구한다.
+# 툴체인은 rust-toolchain.toml 로 고정.
+rust-version = "1.88"
+# MSRV 인식 의존성 해석: rust-version 과 호환되는 의존성 버전만 고른다 (cargo 1.84+).
+resolver = "3"
 description = "macOS menu bar system monitor (Rust port of runcat_python)"
 publish = false
 
@@ -11,13 +15,14 @@ name = "runcat"
 path = "src/main.rs"
 
 [dependencies]
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSString", "NSData", "NSRange"] }
-sysinfo = { version = "0.33", default-features = false, features = ["system"] }
-tiny-skia = "0.11"
-serde_json = "1"
-ureq = "2.12"
-libc = "0.2"
+# 작성 시점(2026-12) 최신 버전. 0.x 크레이트는 마이너 버전이 바뀌면 API 가 깨지므로 범위를 고정한다.
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", features = ["NSString", "NSData", "NSRange"] }
+sysinfo = { version = "0.33.1", default-features = false, features = ["system"] }
+tiny-skia = "0.11.4"
+serde_json = "1.0.157"
+ureq = "2.12.1"
+libc = "0.2.191"
 
 [profile.release]
 opt-level = 3

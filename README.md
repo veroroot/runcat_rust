@@ -46,7 +46,11 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
 ## 요구 사항
 
 - macOS 11 이상 (Apple Silicon 권장. Intel Mac 에서는 GPU/온도/팬 항목이 0 또는 "팬 없음"으로 보일 수 있음)
-- Rust 1.77 이상 (`rustup` 권장)
+- Rust **1.88 이상** — `rust-toolchain.toml`에 **1.88.0**으로 고정되어 있습니다.
+  - `rustup`으로 설치했다면 이 폴더에서 `cargo build` 시 1.88.0이 자동 설치·사용됩니다.
+  - Homebrew 등으로 설치한 Rust는 이 파일을 무시합니다. `rustc --version`이 1.88 미만이면
+    `brew uninstall rust` 후 [rustup](https://rustup.rs)으로 설치하는 것을 권장합니다.
+  - 1.88이 필요한 이유: HTTPS 라이브러리(ureq)의 하위 의존성(url → idna → icu)이 edition 2024 / Rust 1.88을 요구합니다.
 
 ## 빌드 · 실행
 
