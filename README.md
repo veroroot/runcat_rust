@@ -97,8 +97,13 @@ cargo run --release            # 개발용: 바로 실행 (터미널에 붙어�
 ### 1. 설치 (`/Applications`로 이동)
 
 **빌드된 앱 받기**: [Releases](https://github.com/veroroot/runcat_rust/releases) 의 `RunCat-x.y.z-macos-universal.zip` 을 풀어
-`RunCat.app` 을 `/Applications` 로 옮깁니다. 서명 · 공증하지 않은 앱이라 처음 한 번은 **우클릭 → 열기** 를 하거나
-`xattr -dr com.apple.quarantine /Applications/RunCat.app` 을 실행하세요.
+`RunCat.app` 을 `/Applications` 로 옮깁니다. Apple 공증을 받지 않은 앱이라 처음 열 때
+"Apple은 RunCat에 악성 코드가 없음을 확인할 수 없습니다" 경고가 뜹니다. 아래 중 하나를 한 번 하세요
+(macOS 15 Sequoia 부터는 우클릭 → 열기로 넘어갈 수 없습니다). 새 버전을 받을 때마다 다시 해야 합니다.
+
+- 터미널: `xattr -dr com.apple.quarantine /Applications/RunCat.app` (인터넷에서 받은 파일의 격리 표시 제거)
+- 또는 한 번 실행해 경고에서 **완료** → **시스템 설정 → 개인정보 보호 및 보안** 아래쪽의 **그래도 열기** →
+  다시 실행해 **그래도 열기** 후 암호 / Touch ID 확인
 
 **직접 빌드:**
 
