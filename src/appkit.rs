@@ -701,3 +701,11 @@ pub fn defaults_set_int(key: &str, value: isize) {
 pub fn set_tooltip(item: &AnyObject, text: &str) {
     let _: () = unsafe { msg_send![item, setToolTip: &*ns_string(text)] };
 }
+
+pub fn defaults_has(key: &str) -> bool {
+    unsafe {
+        let d = user_defaults();
+        let obj: Option<Id> = msg_send![&*d, objectForKey: &*ns_string(key)];
+        obj.is_some()
+    }
+}

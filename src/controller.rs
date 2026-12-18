@@ -91,13 +91,28 @@ const TOP_ROWS: usize = 3;
 const AI_BARS: usize = 4;
 const AI_NOTES: usize = 2;
 
-const FRAME_PNGS: [&[u8]; 5] = [
+const CAT_PNGS: [&[u8]; 5] = [
     include_bytes!("../assets/frames/frame_0.png"),
     include_bytes!("../assets/frames/frame_1.png"),
     include_bytes!("../assets/frames/frame_2.png"),
     include_bytes!("../assets/frames/frame_3.png"),
     include_bytes!("../assets/frames/frame_4.png"),
 ];
+
+/// 직접 디자인한 강아지 (scripts/gen_dog_frames.py 로 생성)
+const DOG_PNGS: [&[u8]; 5] = [
+    include_bytes!("../assets/frames_dog/frame_0.png"),
+    include_bytes!("../assets/frames_dog/frame_1.png"),
+    include_bytes!("../assets/frames_dog/frame_2.png"),
+    include_bytes!("../assets/frames_dog/frame_3.png"),
+    include_bytes!("../assets/frames_dog/frame_4.png"),
+];
+
+/// 러너 종류 (메뉴 항목 tag 와 저장값)
+const RUNNER_CAT: usize = 0;
+const RUNNER_DOG: usize = 1;
+const RUNNER_CUSTOM: usize = 2;
+const RUNNER_TITLES: [&str; 3] = ["고양이 (기본)", "강아지", "사용자 이미지"];
 
 /// AI 서비스의 가장 높은 한도 사용률 (리셋 시각이 지난 한도는 제외). 값이 없으면 None.
 fn ai_peak(status: &AiStatus) -> Option<f64> {
@@ -128,7 +143,9 @@ const AI_ALERT_HELP: &str = "각 한도(Claude · Codex 5시간 / 주간, Cursor
 같은 한도에서 같은 기준으로는 다시 알리지 않고, 한도가 리셋되면 처음부터 다시 알립니다.\n\
 95% 이상은 '거의 소진' 알림으로 표시됩니다. 알림을 누르면 해당 서비스 사용량 페이지가 열립니다.";
 const KEY_SYS_ALERTS: &str = "systemAlerts";
-const KEY_CUSTOM_RUNNER: &str = "customRunner";
+/// 예전 버전의 "사용자 이미지 사용" 설정 (runnerKind 가 없을 때만 참고)
+const KEY_CUSTOM_RUNNER_LEGACY: &str = "customRunner";
+const KEY_RUNNER: &str = "runnerKind";
 
 /// 저장된 알림 설정을 공유 상태에 반영한다. 백그라운드 스레드가 첫 결과를 내기 전에 호출.
 pub fn load_alert_settings(shared: &Shared) {
@@ -146,7 +163,11 @@ fn ai_logo(provider: &str) -> Option<Id> {
 
 /// 기본 고양이 프레임
 fn default_frames() -> Vec<Id> {
-    FRAME_PNGS.iter().filter_map(|png| appkit::image_from_png(png, None, Some(ICON_HEIGHT), true)).collect()
+    builtin_frames(&CAT_PNGS)
+}
+
+fn builtin_frames(pngs: &[&[u8]]) -> Vec<Id> {
+    pngs.iter().filter_map(|png| appkit::image_from_png(png, None, Some(ICON_HEIGHT), true)).collect()
 }
 
 /// 콜백에서 패닉이 Objective-C 경계를 넘지 않도록 막는다 (원본 `_safe_callback`).
@@ -413,7 +434,7 @@ pub struct Ivars {
     preset_items: Vec<Id>,
     sys_alerts_item: Id,
     /// 러너 모양: [기본 고양이, 사용자 이미지]
-    runner_items: [Id; 2],
+    runner_items: [Id; 3],
     /// "메뉴 막대 표시" 하위 메뉴 항목들 (BAR_METRICS 순서)
     bar_items: Vec<Id>,
     /// 항목별 켜짐 여부 (BAR_METRICS 순서)
@@ -468,7 +489,7 @@ define_class!(
 
         #[unsafe(method(selectRunner:))]
         fn on_select_runner(&self, sender: &AnyObject) {
-            guard(|| self.select_runner(appkit::item_tag(sender) == 1, true));
+            guard(|| self.select_runner(usize::try_from(appkit::item_tag(sender)).unwrap_or(RUNNER_CAT), true));
         }
 
         #[unsafe(method(openRunnerFolder:))]
@@ -537,7 +558,7 @@ impl Controller {
             ai_alerts_item: appkit::new_info_item(),
             preset_items: notify::ALERT_PRESETS.iter().map(|_| appkit::new_info_item()).collect(),
             sys_alerts_item: appkit::new_info_item(),
-            runner_items: [appkit::new_info_item(), appkit::new_info_item()],
+            runner_items: [appkit::new_info_item(), appkit::new_info_item(), appkit::new_info_item()],
             bar_items: BAR_METRICS.iter().map(|_| appkit::new_info_item()).collect(),
             bar_on: RefCell::new(vec![false; BAR_METRICS.len()]),
             metrics_status: RefCell::new(None),
@@ -619,12 +640,13 @@ impl Controller {
 
         // 러너 모양 하위 메뉴
         let (runner_parent, runner_menu) = sub("러너 모양", "hare");
-        action(&iv.runner_items[0], "기본 고양이", sel!(selectRunner:), 0);
-        action(&iv.runner_items[1], "사용자 이미지", sel!(selectRunner:), 1);
+        for (i, (item, title)) in iv.runner_items.iter().zip(RUNNER_TITLES).enumerate() {
+            action(item, title, sel!(selectRunner:), i as isize);
+        }
         let open_folder = appkit::new_info_item();
         action(&open_folder, "사용자 이미지 폴더 열기…", sel!(openRunnerFolder:), 0);
         appkit::set_item_image(&open_folder, appkit::symbol("folder").as_deref());
-        for item in [&iv.runner_items[0], &iv.runner_items[1]] {
+        for item in &iv.runner_items {
             appkit::menu_add(&runner_menu, item);
         }
         appkit::menu_add(&runner_menu, &appkit::separator());
@@ -671,12 +693,15 @@ impl Controller {
         self.refresh_alert_items();
         notify::init(appkit::running_from_app_bundle());
         appkit::status_item_set_autosave_name(&iv.status_item, "RunCatRunner");
-        if appkit::defaults_bool(KEY_CUSTOM_RUNNER, false) {
-            // 저장된 사용자 이미지를 못 읽으면 조용히 기본 고양이로 (시작 시 대화상자는 띄우지 않음)
-            self.select_runner(true, false);
+        // 저장된 러너 (사용자 이미지를 못 읽으면 조용히 고양이로; 시작 시 대화상자는 띄우지 않음)
+        let saved = if appkit::defaults_has(KEY_RUNNER) {
+            usize::try_from(appkit::defaults_int(KEY_RUNNER)).unwrap_or(RUNNER_CAT)
+        } else if appkit::defaults_bool(KEY_CUSTOM_RUNNER_LEGACY, false) {
+            RUNNER_CUSTOM
         } else {
-            self.select_runner(false, false);
-        }
+            RUNNER_CAT
+        };
+        self.select_runner(saved, false);
         let legacy = appkit::defaults_bool(KEY_METRICS_BAR_LEGACY, false);
         {
             let mut on = iv.bar_on.borrow_mut();
@@ -771,34 +796,35 @@ impl Controller {
         appkit::set_checked(&self.ivars().sys_alerts_item, on);
     }
 
-    /// 러너 모양 선택. `custom` 이면 사용자 폴더의 PNG 를 읽고, 실패하면 기본 고양이로 돌아간다.
-    /// `interactive`: 메뉴에서 고른 경우 — 실패 이유를 대화상자로 알려 준다.
-    fn select_runner(&self, custom: bool, interactive: bool) {
+    /// 러너 모양 선택. 사용자 이미지를 읽지 못하면 고양이로 돌아간다.
+    /// `interactive`: 메뉴에서 고른 경우 — 실패 이유를 대화상자로 알려 주고 선택을 저장한다.
+    fn select_runner(&self, kind: usize, interactive: bool) {
         let iv = self.ivars();
-        let frames = if custom {
-            match crate::runner::load_custom_frames(ICON_HEIGHT) {
-                Ok(f) => Some(f),
+        let kind = if kind < RUNNER_TITLES.len() { kind } else { RUNNER_CAT };
+        let (shown, frames) = match kind {
+            RUNNER_DOG => (RUNNER_DOG, builtin_frames(&DOG_PNGS)),
+            RUNNER_CUSTOM => match crate::runner::load_custom_frames(ICON_HEIGHT) {
+                Ok(f) => (RUNNER_CUSTOM, f),
                 Err(msg) => {
                     if interactive {
                         let app = appkit::shared_app();
                         appkit::show_alert(&app, "사용자 이미지를 불러오지 못했습니다.", &msg);
                     }
-                    None
+                    (RUNNER_CAT, default_frames())
                 }
-            }
-        } else {
-            None
+            },
+            _ => (RUNNER_CAT, default_frames()),
         };
-        let use_custom = frames.is_some();
-        let frames = frames.unwrap_or_else(default_frames);
         if let Some(r) = &iv.runner {
             r.set_frames(frames);
         }
-        if interactive || !custom {
-            appkit::defaults_set_bool(KEY_CUSTOM_RUNNER, use_custom);
+        // 시작 시 사용자 이미지를 못 읽은 경우엔 저장값을 유지해 다음 실행 때 다시 시도한다.
+        if interactive {
+            appkit::defaults_set_int(KEY_RUNNER, shown as isize);
         }
-        appkit::set_checked(&iv.runner_items[0], !use_custom);
-        appkit::set_checked(&iv.runner_items[1], use_custom);
+        for (i, item) in iv.runner_items.iter().enumerate() {
+            appkit::set_checked(item, i == shown);
+        }
         self.schedule_animation(0.1);
     }
 
