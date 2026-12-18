@@ -160,3 +160,89 @@ pub fn render_trend_png(points: &[(i64, f64)], now: i64, color: (u8, u8, u8)) ->
     }
     pm.encode_png().ok()
 }
+
+/// 대시보드 미니 그래프 크기 (pt)
+pub const SPARK_W: f64 = 110.0;
+pub const SPARK_H: f64 = 18.0;
+pub const BAR_H: f64 = 8.0;
+
+/// 대시보드 행의 미니 그래프: 면을 옅게 채운 선. `max` 는 y 축 최댓값 (사용률이면 100).
+pub fn render_spark_png(values: &[f64], max: f64, color: (u8, u8, u8)) -> Option<Vec<u8>> {
+    if values.len() < 2 || max <= 0.0 {
+        return None;
+    }
+    let w = (SPARK_W as f32 * SCALE) as u32;
+    let h = (SPARK_H as f32 * SCALE) as u32;
+    let mut pm = Pixmap::new(w, h)?;
+    let (wf, hf) = (w as f32, h as f32);
+    let pad = 2.0_f32;
+    let n = values.len();
+    let pt = |i: usize, v: f64| {
+        let x = wf * i as f32 / (n - 1) as f32;
+        let y = hf - pad - (hf - pad * 2.0) * (v / max).clamp(0.0, 1.0) as f32;
+        (x, y)
+    };
+    let mut line = PathBuilder::new();
+    let mut area = PathBuilder::new();
+    area.move_to(0.0, hf);
+    for (i, v) in values.iter().enumerate() {
+        let (x, y) = pt(i, *v);
+        if i == 0 {
+            line.move_to(x, y);
+        } else {
+            line.line_to(x, y);
+        }
+        area.line_to(x, y);
+    }
+    area.line_to(wf, hf);
+    area.close();
+    let (r, g, b) = color;
+    let id = Transform::identity();
+    if let Some(p) = area.finish() {
+        pm.fill_path(&p, &paint(r, g, b, 70), FillRule::Winding, id, None);
+    }
+    if let Some(p) = line.finish() {
+        let s = Stroke { width: 2.0, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
+        pm.stroke_path(&p, &paint(r, g, b, 235), &s, id, None);
+    }
+    pm.encode_png().ok()
+}
+
+/// 대시보드 행의 막대: 둥근 회색 바탕 위에 사용률만큼 채운다.
+pub fn render_bar_png(pct: f64, color: (u8, u8, u8)) -> Option<Vec<u8>> {
+    let w = (SPARK_W as f32 * SCALE) as u32;
+    let h = (BAR_H as f32 * SCALE) as u32;
+    let mut pm = Pixmap::new(w, h)?;
+    let (wf, hf) = (w as f32, h as f32);
+    let r = hf / 2.0;
+    let id = Transform::identity();
+    let mut pb = PathBuilder::new();
+    rounded_rect(&mut pb, 0.0, 0.0, wf, hf, r);
+    if let Some(p) = pb.finish() {
+        pm.fill_path(&p, &paint(128, 128, 128, 60), FillRule::Winding, id, None);
+    }
+    let fill_w = (wf * (pct / 100.0).clamp(0.0, 1.0) as f32).max(if pct > 0.0 { hf } else { 0.0 });
+    if fill_w > 0.0 {
+        let mut pb = PathBuilder::new();
+        rounded_rect(&mut pb, 0.0, 0.0, fill_w, hf, r);
+        if let Some(p) = pb.finish() {
+            let (cr, cg, cb) = color;
+            pm.fill_path(&p, &paint(cr, cg, cb, 235), FillRule::Winding, id, None);
+        }
+    }
+    pm.encode_png().ok()
+}
+
+#[cfg(test)]
+mod dashboard_graph_tests {
+    use super::*;
+
+    #[test]
+    fn renders() {
+        assert!(render_spark_png(&[1.0, 50.0, 20.0], 100.0, CPU_COLOR).is_some());
+        assert!(render_spark_png(&[1.0], 100.0, CPU_COLOR).is_none());
+        for pct in [0.0, 0.5, 50.0, 100.0, 150.0] {
+            assert!(render_bar_png(pct, CPU_COLOR).is_some());
+        }
+    }
+}

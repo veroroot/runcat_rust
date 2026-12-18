@@ -229,6 +229,7 @@ const KEY_ALERT_PRESET: &str = "aiAlertPreset";
 const KEY_STATUS_COLOR: &str = "statusColor";
 const KEY_SPEED_SOURCE: &str = "speedSource";
 const KEY_HOTKEY: &str = "globalHotkey";
+const KEY_DASHBOARD: &str = "dashboard";
 
 /// 러너 속도 기준 = 저장값 = 메뉴 tag
 const SPEED_SOURCES: [&str; 4] = ["CPU · GPU 중 높은 값 (기본)", "CPU", "GPU", "AI 사용량 (가장 높은 한도)"];
@@ -377,6 +378,11 @@ impl Styles {
 // ── 메뉴 항목 ──────────────────────────────────────────────────────────
 
 struct Items {
+    /// 대시보드 카드 (view 를 담는 메뉴 항목)와 그 아래 구분선
+    dash: Id,
+    dash_sep: Id,
+    /// 클래식 시스템 행 사이의 구분선 (대시보드 모드에서는 숨김)
+    classic_seps: Vec<Id>,
     legend: Id,
     graph: Id,
     cpu: Id,
@@ -415,6 +421,9 @@ impl Items {
     fn new() -> Self {
         let n = appkit::new_info_item;
         Self {
+            dash: n(),
+            dash_sep: appkit::separator(),
+            classic_seps: (0..7).map(|_| appkit::separator()).collect(),
             legend: n(),
             graph: n(),
             cpu: n(),
@@ -453,29 +462,32 @@ impl Items {
     fn build_menu(&self, menu: &AnyObject, extra: &[&Id], quit: &Id) {
         let sep = appkit::separator;
         let add = |i: &Id| appkit::menu_add(menu, i);
+        let cs = &self.classic_seps;
+        add(&self.dash);
+        add(&self.dash_sep);
         add(&self.legend);
         add(&self.graph);
         add(&self.cpu);
         add(&self.gpu);
         add(&self.gpu_sub);
-        add(&sep());
+        add(&cs[0]);
         add(&self.fan);
-        add(&sep());
+        add(&cs[1]);
         add(&self.mem);
-        add(&sep());
+        add(&cs[2]);
         add(&self.top_cpu_hdr);
         self.top_cpu.iter().for_each(|i| add(i));
         add(&self.top_mem_hdr);
         self.top_mem.iter().for_each(|i| add(i));
-        add(&sep());
+        add(&cs[3]);
         add(&self.disk);
         add(&self.disk_sub);
-        add(&sep());
+        add(&cs[4]);
         add(&self.bat);
         add(&self.bat_sub);
-        add(&sep());
+        add(&cs[5]);
         add(&self.net);
-        add(&sep());
+        add(&cs[6]);
         for rows in &self.ai {
             add(&rows.title);
             rows.bars.iter().for_each(|i| add(i));
@@ -497,6 +509,37 @@ impl Items {
 }
 
 impl Items {
+    /// 대시보드 / 클래식 표시 전환. 대시보드에서는 시스템 행을 카드 하나로 대신하고
+    /// Top 프로세스 · AI · Ollama 는 그대로 메뉴 항목으로 둔다.
+    fn set_dashboard(&self, on: bool) {
+        appkit::set_hidden(&self.dash, !on);
+        appkit::set_hidden(&self.dash_sep, !on);
+        let cs = &self.classic_seps;
+        let classic: [&Id; 17] = [
+            &self.legend,
+            &self.graph,
+            &self.cpu,
+            &self.gpu,
+            &self.gpu_sub,
+            &cs[0],
+            &self.fan,
+            &cs[1],
+            &self.mem,
+            &cs[2],
+            &cs[3],
+            &self.disk,
+            &self.disk_sub,
+            &cs[4],
+            &self.bat,
+            &self.bat_sub,
+            &cs[5],
+        ];
+        for item in classic {
+            appkit::set_hidden(item, on);
+        }
+        appkit::set_hidden(&self.net, on);
+    }
+
     /// 항목별 SF Symbol 아이콘 (RunCatNeo 대시보드처럼 항목을 한눈에 구분).
     /// 구버전 macOS 에 없는 심볼은 다음 후보로, 모두 없으면 아이콘 없이 둔다.
     fn set_icons(&self) {
@@ -555,6 +598,10 @@ pub struct Ivars {
     sleep_guard: RefCell<Option<crate::power::SleepGuard>>,
     /// 끝나는 시각 (unix 초). None = 끌 때까지
     sleep_until: Cell<Option<i64>>,
+    dashboard: crate::dashboard::Dashboard,
+    dashboard_item: Id,
+    /// 설정 창 (처음 열 때 만든다)
+    settings_window: RefCell<Option<crate::settings::SettingsWindow>>,
     /// Top 프로세스 행별 (PID, 이름): 0..TOP_ROWS = CPU, 그 뒤 = MEM
     proc_pids: RefCell<Vec<Option<(u32, String)>>>,
     /// "메뉴 막대 표시" 하위 메뉴 항목들 (BAR_METRICS 순서)
@@ -619,6 +666,36 @@ define_class!(
             guard(crate::runner::open_custom_folder);
         }
 
+        #[unsafe(method(toggleDashboard:))]
+        fn on_toggle_dashboard(&self, _sender: &AnyObject) {
+            guard(|| self.toggle_dashboard());
+        }
+
+        #[unsafe(method(openSettings:))]
+        fn on_open_settings(&self, _sender: &AnyObject) {
+            guard(|| self.open_settings());
+        }
+
+        // 설정 창의 팝업 버튼들: 고른 순서(index)를 메뉴의 tag 값으로 바꿔 같은 처리를 한다.
+        #[unsafe(method(settingsRunner:))]
+        fn on_settings_runner(&self, sender: &AnyObject) {
+            guard(|| {
+                let idx = usize::try_from(appkit::popup_selected(sender)).unwrap_or(0);
+                let kind = RUNNER_MENU.get(idx).map_or(RUNNER_CAT, |r| r.0);
+                self.select_runner(kind, true);
+            });
+        }
+
+        #[unsafe(method(settingsSpeed:))]
+        fn on_settings_speed(&self, sender: &AnyObject) {
+            guard(|| self.select_speed_source(appkit::popup_selected(sender)));
+        }
+
+        #[unsafe(method(settingsPreset:))]
+        fn on_settings_preset(&self, sender: &AnyObject) {
+            guard(|| self.select_alert_preset(appkit::popup_selected(sender)));
+        }
+
         #[unsafe(method(toggleStatusColor:))]
         fn on_toggle_status_color(&self, _sender: &AnyObject) {
             guard(|| self.toggle_status_color());
@@ -631,7 +708,11 @@ define_class!(
 
         #[unsafe(method(toggleHotkey:))]
         fn on_toggle_hotkey(&self, _sender: &AnyObject) {
-            guard(|| self.set_hotkey(self.ivars().hotkey.borrow().is_none(), true));
+            // borrow 를 먼저 끝내야 set_hotkey 안의 borrow_mut 가 실패하지 않는다.
+            guard(|| {
+                let on = self.ivars().hotkey.borrow().is_none();
+                self.set_hotkey(on, true);
+            });
         }
 
         #[unsafe(method(selectSleep:))]
@@ -728,6 +809,9 @@ impl Controller {
             sleep_guard: RefCell::new(None),
             sleep_until: Cell::new(None),
             proc_pids: RefCell::new(vec![None; TOP_ROWS * 2]),
+            dashboard: crate::dashboard::Dashboard::new(),
+            dashboard_item: appkit::new_info_item(),
+            settings_window: RefCell::new(None),
             bar_items: BAR_METRICS.iter().map(|_| appkit::new_info_item()).collect(),
             bar_on: RefCell::new(vec![false; BAR_METRICS.len()]),
             metrics_status: RefCell::new(None),
@@ -868,10 +952,20 @@ impl Controller {
             0,
         );
         appkit::set_item_image(&iv.hotkey_item, appkit::symbol("keyboard").as_deref());
-        for item in [&alerts_parent, &bar_parent, &runner_parent, &iv.hotkey_item, &iv.login_item] {
+        action(&iv.dashboard_item, "대시보드 카드로 보기", sel!(toggleDashboard:), 0);
+        appkit::set_item_image(&iv.dashboard_item, appkit::symbol("rectangle.grid.1x2").as_deref());
+        let open_settings = appkit::new_action_item("설정 창 열기…", sel!(openSettings:), ",", self.target());
+        appkit::set_item_image(&open_settings, appkit::symbol("slider.horizontal.3").as_deref());
+        for item in [&alerts_parent, &bar_parent, &runner_parent, &iv.dashboard_item, &iv.hotkey_item, &iv.login_item] {
             appkit::menu_add(&submenu, item);
         }
+        appkit::menu_add(&submenu, &appkit::separator());
+        appkit::menu_add(&submenu, &open_settings);
         appkit::set_submenu(&settings, &submenu);
+        appkit::set_title(&settings, "빠른 설정");
+
+        // 대시보드 카드
+        appkit::set_item_view(&iv.items.dash, &iv.dashboard.view);
 
         // 잠자기 방지 (최상위 메뉴)
         appkit::set_enabled(&iv.sleep_parent, true);
@@ -906,7 +1000,15 @@ impl Controller {
             appkit::set_enabled(row, true);
         }
 
-        iv.items.build_menu(&iv.menu, &[&iv.sleep_parent, &copy_item, &settings], &quit);
+        // 메인 메뉴에서도 바로 설정 창을 열 수 있게 (⌘,)
+        let settings_window_item = appkit::new_action_item("설정…", sel!(openSettings:), ",", self.target());
+        appkit::set_item_image(&settings_window_item, appkit::symbol("gearshape.2").as_deref());
+        iv.items.build_menu(
+            &iv.menu,
+            &[&iv.sleep_parent, &copy_item, &settings, &settings_window_item],
+            &quit,
+        );
+        self.apply_dashboard();
         iv.items.set_icons();
         self.refresh_login_item();
         appkit::menu_set_delegate(&iv.menu, self.target());
@@ -997,6 +1099,7 @@ impl Controller {
         appkit::defaults_set_bool(KEY_AI_ALERTS, on);
         appkit::set_checked(&iv.ai_alerts_item, on);
         self.refresh_alert_items();
+        self.sync_settings();
     }
 
     fn select_alert_preset(&self, tag: isize) {
@@ -1007,6 +1110,7 @@ impl Controller {
         self.shared().alert_preset.store(idx, Ordering::Relaxed);
         appkit::defaults_set_int(KEY_ALERT_PRESET, idx as isize);
         self.refresh_alert_items();
+        self.sync_settings();
     }
 
     /// 기준 항목: 선택된 것에 체크, AI 경고가 꺼져 있으면 비활성화
@@ -1025,6 +1129,7 @@ impl Controller {
         self.shared().sys_alerts.store(on, Ordering::Relaxed);
         appkit::defaults_set_bool(KEY_SYS_ALERTS, on);
         appkit::set_checked(&self.ivars().sys_alerts_item, on);
+        self.sync_settings();
     }
 
     /// 러너 모양 선택. 사용자 이미지를 읽지 못하면 고양이로 돌아간다.
@@ -1058,6 +1163,73 @@ impl Controller {
             appkit::set_checked(item, kind == shown);
         }
         self.schedule_animation(0.1);
+        self.sync_settings();
+    }
+
+    fn open_settings(&self) {
+        let iv = self.ivars();
+        if iv.settings_window.borrow().is_none() {
+            let choices = crate::settings::Choices {
+                runners: RUNNER_MENU.iter().map(|r| r.1).collect(),
+                speeds: SPEED_SOURCES.to_vec(),
+                bar_metrics: BAR_METRICS.iter().map(|m| m.title()).collect(),
+                presets: notify::ALERT_PRESETS.iter().map(|p| p.0).collect(),
+                sys_alert_title: format!("CPU 고온 ({:.0}°C 이상 3분) · 배터리 부족 (20% · 10%) 알림", notify::HOT_TEMP),
+                hotkey_title: format!("단축키 {} 로 메뉴 열기", crate::hotkey::DESCRIPTION),
+            };
+            *iv.settings_window.borrow_mut() = Some(crate::settings::SettingsWindow::new(self.target(), &choices));
+        }
+        self.sync_settings();
+        if let Some(w) = iv.settings_window.borrow().as_ref() {
+            w.show();
+        }
+    }
+
+    /// 설정 창이 열려 있으면 현재 값으로 맞춘다 (설정이 바뀔 때마다 호출).
+    fn sync_settings(&self) {
+        use appkit::LoginItemStatus as S;
+        let iv = self.ivars();
+        let window = iv.settings_window.borrow();
+        let Some(w) = window.as_ref() else { return };
+        let login = appkit::login_item_status();
+        let saved_runner = if appkit::defaults_has(KEY_RUNNER) {
+            usize::try_from(appkit::defaults_int(KEY_RUNNER)).unwrap_or(RUNNER_CAT)
+        } else {
+            RUNNER_CAT
+        };
+        let values = crate::settings::Values {
+            login_available: login != S::Unsupported && appkit::running_from_app_bundle(),
+            login_on: matches!(login, S::Enabled | S::RequiresApproval),
+            hotkey_on: iv.hotkey.borrow().is_some(),
+            dashboard_on: self.dashboard_on(),
+            runner_index: RUNNER_MENU.iter().position(|r| r.0 == saved_runner).unwrap_or(0),
+            speed_index: self.speed_source(),
+            status_color_on: appkit::defaults_bool(KEY_STATUS_COLOR, true),
+            bar_on: iv.bar_on.borrow().clone(),
+            ai_alerts_on: self.shared().ai_alerts.load(Ordering::Relaxed),
+            preset_index: self.shared().alert_preset.load(Ordering::Relaxed),
+            sys_alerts_on: self.shared().sys_alerts.load(Ordering::Relaxed),
+        };
+        w.sync(&values);
+    }
+
+    fn dashboard_on(&self) -> bool {
+        appkit::defaults_bool(KEY_DASHBOARD, true)
+    }
+
+    fn toggle_dashboard(&self) {
+        let on = !self.dashboard_on();
+        appkit::defaults_set_bool(KEY_DASHBOARD, on);
+        self.apply_dashboard();
+        self.update_ui();
+        self.sync_settings();
+    }
+
+    fn apply_dashboard(&self) {
+        let iv = self.ivars();
+        let on = self.dashboard_on();
+        iv.items.set_dashboard(on);
+        appkit::set_checked(&iv.dashboard_item, on);
     }
 
     fn toggle_status_color(&self) {
@@ -1069,6 +1241,7 @@ impl Controller {
                 r.set_tint(None);
             }
         }
+        self.sync_settings();
     }
 
     fn speed_source(&self) -> usize {
@@ -1083,6 +1256,7 @@ impl Controller {
         }
         self.refresh_speed_items();
         self.schedule_animation(0.1);
+        self.sync_settings();
     }
 
     fn refresh_speed_items(&self) {
@@ -1118,6 +1292,7 @@ impl Controller {
             appkit::defaults_set_bool(KEY_HOTKEY, active);
         }
         appkit::set_checked(&iv.hotkey_item, active);
+        self.sync_settings();
     }
 
     fn select_sleep(&self, tag: isize) {
@@ -1220,6 +1395,7 @@ impl Controller {
         appkit::defaults_set_bool(&metric.key(), on);
         appkit::set_checked(&iv.bar_items[i], on);
         self.apply_bar_metrics();
+        self.sync_settings();
     }
 
     /// 켜진 지표가 있으면 상태 항목을 만들고, 없으면 없앤다.
@@ -1417,6 +1593,7 @@ impl Controller {
         }
         self.shared().collector.wake();
         self.shared().ai.wake();
+        self.ivars().dashboard.reset();
         self.update_ui();
         // 시스템 설정에서 바뀌었을 수 있으므로 열 때마다 다시 읽는다.
         self.refresh_login_item();
@@ -1475,6 +1652,7 @@ impl Controller {
             appkit::open_login_items_settings();
         }
         self.refresh_login_item();
+        self.sync_settings();
     }
 
     fn menu_did_close(&self) {
@@ -1492,7 +1670,9 @@ impl Controller {
     fn update_ui_inner(&self) {
         let snapshot: State = self.shared().lock().clone();
         let iv = self.ivars();
-        if let Some(png) = graph::render_png(&snapshot.history) {
+        if self.dashboard_on() {
+            iv.dashboard.update(&snapshot);
+        } else if let Some(png) = graph::render_png(&snapshot.history) {
             let size = Size { width: graph::GRAPH_W, height: graph::GRAPH_H };
             if let Some(img) = appkit::image_from_png(&png, Some(size), None, false) {
                 appkit::set_image(&iv.items.graph, &img);
@@ -1505,7 +1685,10 @@ impl Controller {
         let iv = self.ivars();
         let (it, st) = (&iv.items, &iv.styles);
         let n = |t: String| (t, Tone::Normal);
+        // 대시보드 모드에서는 숨겨진 클래식 시스템 행을 갱신하지 않는다.
+        let classic = !self.dashboard_on();
 
+        if classic {
         // CPU / GPU (+ 온도)
         let (cpu_t, gpu_t) = (s.thermal.cpu_temp, s.thermal.gpu_temp);
         let temp_str = |t: f64| if t > 0.0 { format!("  {t:.0}°C") } else { String::new() };
@@ -1562,6 +1745,8 @@ impl Controller {
             &[n(format!("{}{}  ", label("Memory"), bar(s.mem, 8))), (format!("{:.0}%", s.mem), usage(s.mem))],
         );
 
+        }
+
         // Top CPU / Top MEM
         st.set_text(&it.top_cpu_hdr, &st.title, "Top CPU".into());
         st.set_text(&it.top_mem_hdr, &st.title, "Top MEM".into());
@@ -1591,6 +1776,7 @@ impl Controller {
             }
         }
 
+        if classic {
         // Disk
         st.set(
             &it.disk,
@@ -1634,6 +1820,8 @@ impl Controller {
             &st.title,
             format!("{}↑ {}  ↓ {}{iface}", label("Network"), rate(s.net.up_kb), rate(s.net.down_kb)),
         );
+
+        }
 
         self.update_ai(s);
 
