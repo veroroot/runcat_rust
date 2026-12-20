@@ -165,7 +165,7 @@ impl Provider for Cursor {
         let token = read_token()?;
         let payload = jwt_payload(&token).ok_or(FetchError::NotConfigured)?;
         if num(payload.get("exp")).is_some_and(|exp| (exp as i64) <= now_unix()) {
-            return Err(FetchError::Auth(crate::i18n::t("토큰 만료 — Cursor 를 실행하면 갱신됩니다", "Token expired — open Cursor to refresh").into()));
+            return Err(FetchError::Expired(crate::i18n::t("토큰 만료 — Cursor 를 실행하면 갱신됩니다", "Token expired — open Cursor to refresh").into()));
         }
         let sub = payload.get("sub").and_then(Value::as_str).ok_or(FetchError::NotConfigured)?;
         let user_id = sub.rsplit('|').next().unwrap_or(sub);
