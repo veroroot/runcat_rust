@@ -94,7 +94,7 @@ fn credentials_file() -> Option<PathBuf> {
 }
 
 /// subscriptionType / rateLimitTier → "Max 20x", "Pro" 등.
-fn plan_name(oauth: &Value) -> Option<String> {
+pub(crate) fn plan_name(oauth: &Value) -> Option<String> {
     let sub = oauth.get("subscriptionType").and_then(Value::as_str).filter(|s| !s.is_empty())?;
     let mut name: String = sub.chars().take(1).flat_map(char::to_uppercase).chain(sub.chars().skip(1)).collect();
     let tier = oauth.get("rateLimitTier").and_then(Value::as_str).unwrap_or("");
@@ -138,7 +138,7 @@ impl Claude {
         parse_creds(&json)
     }
 
-    fn usage(v: &Value) -> ProviderUsage {
+    pub(crate) fn usage(v: &Value) -> ProviderUsage {
         let mut bars = Vec::new();
         for (key, label) in [
             ("five_hour", "5h"),
@@ -165,7 +165,12 @@ impl Claude {
 }
 
 fn request(creds: &Creds) -> Result<Value, FetchError> {
-    let auth = format!("Bearer {}", creds.token);
+    request_with_token(&creds.token)
+}
+
+/// 접근 토큰 하나로 사용량 엔드포인트를 호출한다 (Claude Code · Claude Desktop 공용).
+pub(crate) fn request_with_token(token: &str) -> Result<Value, FetchError> {
+    let auth = format!("Bearer {token}");
     get_json(USAGE_URL, &[("Authorization", auth.as_str()), ("anthropic-beta", BETA), ("User-Agent", "claude-code/2.1.0")])
 }
 
