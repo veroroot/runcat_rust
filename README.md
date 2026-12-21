@@ -48,8 +48,12 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
 - **Claude 사용량은 Claude Code 로그인으로 가져오며, 계정 단위 값입니다.**
   5시간 · 주간 한도는 Claude Code · Claude Desktop · claude.ai 웹이 함께 쓰므로,
   Claude Code 에 Desktop 과 **같은 계정**으로 로그인해 두면 Desktop · 웹에서 쓴 양도 함께 반영됩니다.
-  Claude Desktop 만 쓰는 경우는 표시되지 않습니다 (Desktop 의 로그인 쿠키는 전체 계정 권한이라 읽지 않음).
-  여러 계정 중 표시되는 것은 기본 설정 폴더(`~/.claude`)로 `claude` 에 로그인한 **한 계정**입니다.
+  표시되는 것은 기본 설정 폴더(`~/.claude`)로 `claude` 에 로그인한 **한 계정**입니다.
+- **Claude Desktop 사용량 (Windows, 선택 기능, 기본 꺼짐).**
+  Claude Code 와 **다른 계정**을 Desktop 에서 쓰는 경우, 설정 → Claude Desktop 에서 켜면
+  "Claude Desktop" 줄이 따로 추가됩니다. Desktop 이 저장해 둔 OAuth 토큰(범위가 제한된 사용량용 토큰)을
+  **읽기만** 하고 갱신하지 않으며, Claude Code 와 같은 `api.anthropic.com` 으로만 보냅니다.
+  Claude Code 와 계정·조직이 같으면 같은 수치가 두 줄로 보일 수 있습니다. macOS 는 저장 방식이 달라 아직 지원하지 않습니다.
 - **Claude 첫 실행 시 macOS가 Keychain 접근 허용을 묻습니다** (`security`가 "Claude Code-credentials"에 접근).
   "항상 허용"을 누르세요. "거부"를 누르면 24시간 동안(또는 RunCat 재시작 전까지) 다시 묻지 않습니다.
 - 토큰은 각 서비스의 공식 도메인(api.anthropic.com, chatgpt.com, cursor.com)으로만 전송되며 저장·기록하지 않습니다.
@@ -283,7 +287,7 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 - **오른쪽 클릭**하면 메뉴가 열립니다. 마우스를 올리면 CPU · 메모리 · AI 사용량 요약이 보입니다.
   - 메뉴: 지표 · 상위 프로세스 · AI 사용량 · Ollama, **대시보드 열기**, **설정…**, 잠자기 방지, 빠른 설정, 상태 요약 복사, 작업 관리자 열기.
 - **설정 창**: Windows 시작 시 자동 실행, 단축키, 언어, 러너 모양 · 사용자 이미지 폴더, 달리는 속도 기준, 상태 색,
-  AI 사용량 경고(기준 선택) · 배터리 부족 알림. 메뉴의 **빠른 설정**에서도 같은 항목을 바꿀 수 있습니다.
+  AI 사용량 경고(기준 선택) · 배터리 부족 알림, Claude Desktop 사용량 표시(기본 꺼짐). 메뉴의 **빠른 설정**에서도 바꿀 수 있습니다.
 - **전역 단축키** `Ctrl+Alt+R` (설정에서 켜기): 어디서든 대시보드를 엽니다. 다른 프로그램이 쓰고 있으면 알려 줍니다.
 - **사용자 러너 이미지**: 러너 모양 → 사용자 이미지 폴더 열기… 로 `%APPDATA%\RunCat-Rust\runner` 에 PNG 2 ~ 30장을 넣고
   **사용자 이미지**를 고릅니다 (macOS 와 같은 규칙, 폴더의 README.txt 참고).
@@ -345,7 +349,8 @@ src/
   format.rs        막대/숫자 포맷, 애니메이션 간격
   ffi.rs           CoreFoundation / IOKit FFI 선언과 헬퍼
   ai/              Claude / Codex / Cursor 사용량 조회 스레드
-    claude.rs codex.rs cursor.rs http.rs time.rs
+    claude.rs codex.rs cursor.rs claude_desktop.rs http.rs time.rs
+                   claude_desktop.rs = Windows 전용, Claude Desktop 토큰으로 조회
   metrics/
     gpu.rs smc.rs thermal.rs battery.rs disk.rs network.rs process.rs ollama.rs
 assets/            고양이 프레임 PNG, AppIcon.icns (원본에서 복사)
