@@ -167,6 +167,22 @@ impl SettingsWindow {
             l.put(appkit::new_checkbox(&c.sys_alert_title, target, sel!(toggleSystemAlerts:), 0, zero), INDENT, 380.0, 20.0);
         l.advance(36.0);
 
+        // 아래쪽: 버전 · 원본 프로젝트 (stchun 님의 runcat_python). 버튼은 오른쪽, 버전은 버튼 높이 가운데에 맞춘다.
+        l.put(
+            appkit::new_button(crate::common::pick(crate::common::ORIGINAL_CREDIT_KO, crate::common::ORIGINAL_CREDIT_EN), target, sel!(openOriginalProject:), zero),
+            W - LEFT - 274.0,
+            280.0,
+            28.0,
+        );
+        l.advance(7.0);
+        l.put(
+            appkit::new_label(&format!("RunCat {}", env!("CARGO_PKG_VERSION")), &help_font, &secondary, appkit::ALIGN_LEFT, zero),
+            LEFT,
+            120.0,
+            15.0,
+        );
+        l.advance(33.0);
+
         // 창을 만들고 위에서부터 배치
         let height = l.top;
         let window = appkit::new_window(crate::i18n::t("RunCat 설정", "RunCat Settings"), W, height);

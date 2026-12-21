@@ -1,5 +1,9 @@
 # RunCat (Rust)
 
+> <a href="https://github.com/stchun"><img src="https://github.com/stchun.png?size=80" width="40" height="40" align="left" alt="stchun"></a>
+> **아이디어 · 원본: [@stchun](https://github.com/stchun) 님의 [runcat_python](https://github.com/stchun/runcat_python)**<br>
+> 이 프로젝트는 stchun 님이 만든 Python 버전에서 시작했습니다. 기능 구성과 고양이 이미지가 원본에서 왔습니다. 감사합니다!
+
 [runcat_python](https://github.com/stchun/runcat_python)을 Rust로 포팅한 macOS 메뉴바 리소스 모니터입니다.
 **Windows 11 트레이 버전**도 함께 제공합니다 (아래 [Windows](#windows) 참고).
 고양이 아이콘이 CPU/GPU 부하에 따라 빨리 달리고, 메뉴를 열면 시스템 상태를 자세히 보여줍니다.
@@ -369,8 +373,9 @@ build.rs           Windows exe 아이콘 · 버전 정보 (assets/AppIcon.ico)
 
 ## 출처
 
-- **원본 프로젝트:** [stchun/runcat_python](https://github.com/stchun/runcat_python)
-  - 이 프로젝트는 위 Python 버전의 기능·구조를 Rust로 옮긴 것입니다.
+- **원본 · 아이디어 제공:** [@stchun](https://github.com/stchun) 님의 [runcat_python](https://github.com/stchun/runcat_python)
+  - 이 프로젝트는 위 Python 버전의 아이디어와 기능·구조를 Rust로 옮긴 것입니다.
+  - 앱의 설정 창 아래쪽에서도 원본 프로젝트로 이동할 수 있습니다.
   - `assets/frames/*.png`(고양이 애니메이션 프레임)와 `assets/AppIcon.icns`는 원본 저장소에서 가져온 파일입니다.
 - **UI 참고:** [runcat-dev/RunCatNeo](https://github.com/runcat-dev/RunCatNeo) (Apache-2.0) — 항목별 아이콘 구성,
   메뉴 막대 지표 표시, 레이어 기반 애니메이션 아이디어를 참고했습니다. 코드·이미지는 가져오지 않았습니다.

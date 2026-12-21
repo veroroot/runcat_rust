@@ -686,7 +686,11 @@ impl UiApp<'_> {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("RunCat {}", env!("CARGO_PKG_VERSION"))).small().weak());
                 if ui.link(RichText::new("GitHub").small()).clicked() {
-                    sys::open("https://github.com/veroroot/runcat_rust");
+                    sys::open(APP_REPO_URL);
+                }
+                ui.label(RichText::new("·").small().weak());
+                if ui.link(RichText::new(pick(ORIGINAL_CREDIT_KO, ORIGINAL_CREDIT_EN)).small()).clicked() {
+                    sys::open(ORIGINAL_REPO_URL);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(t("대시보드", "Dashboard")).clicked() {
