@@ -54,6 +54,8 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
   "Claude Desktop" 줄이 따로 추가됩니다. Desktop 이 저장해 둔 OAuth 토큰(범위가 제한된 사용량용 토큰)을
   **읽기만** 하고 갱신하지 않으며, Claude Code 와 같은 `api.anthropic.com` 으로만 보냅니다.
   Claude Code 와 계정·조직이 같으면 같은 수치가 두 줄로 보일 수 있습니다. macOS 는 저장 방식이 달라 아직 지원하지 않습니다.
+  5h(5시간) 한도는 Claude 가 해당 계정에 값을 줄 때만 표시됩니다. 플랜·계정에 따라 공식 사용량 페이지에도 5h 가 없으면
+  7d 만 보이며, 이는 정상입니다.
 - **Claude 첫 실행 시 macOS가 Keychain 접근 허용을 묻습니다** (`security`가 "Claude Code-credentials"에 접근).
   "항상 허용"을 누르세요. "거부"를 누르면 24시간 동안(또는 RunCat 재시작 전까지) 다시 묻지 않습니다.
 - 토큰은 각 서비스의 공식 도메인(api.anthropic.com, chatgpt.com, cursor.com)으로만 전송되며 저장·기록하지 않습니다.
