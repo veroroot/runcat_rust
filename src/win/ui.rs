@@ -695,8 +695,8 @@ impl UiApp<'_> {
             }
             ui.label(
                 RichText::new(t(
-                    "Claude Code 와 다른 계정을 Desktop 에서 쓸 때, Desktop 의 로그인 정보를 읽어 사용량을 따로 보여 줍니다. 읽기만 하며 갱신하지 않습니다.",
-                    "Reads the Claude Desktop login to show its usage separately, for when Desktop uses a different account than Claude Code. Read-only; never refreshed.",
+                    "Claude Code 와 다른 계정을 Desktop 에서 쓸 때, Desktop 의 로그인 정보를 읽어 사용량을 따로 보여 줍니다. 읽기만 하며 갱신하지 않습니다. Claude Code 와 같은 계정이면 Claude 줄만 보입니다.",
+                    "Reads the Claude Desktop login to show its usage separately, for when Desktop uses a different account than Claude Code. Read-only; never refreshed. If it is the same account as Claude Code, only the Claude row is shown.",
                 ))
                 .small()
                 .weak(),

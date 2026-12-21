@@ -26,6 +26,9 @@ use crate::state::{ProviderUsage, UsageBar};
 #[cfg(target_os = "macos")]
 const KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
+/// 토큰의 계정 · 조직 정보 (Claude Code 와 Desktop 이 같은 계정인지 가릴 때만 쓴다)
+#[cfg(windows)]
+const PROFILE_URL: &str = "https://api.anthropic.com/api/oauth/profile";
 const BETA: &str = "oauth-2025-04-20";
 /// Keychain 접근이 거부되면 이 시간 동안 다시 묻지 않는다 (대화상자 반복 방지).
 /// 다시 시도하려면 RunCat 을 재시작하면 된다.
@@ -170,8 +173,27 @@ fn request(creds: &Creds) -> Result<Value, FetchError> {
 
 /// 접근 토큰 하나로 사용량 엔드포인트를 호출한다 (Claude Code · Claude Desktop 공용).
 pub(crate) fn request_with_token(token: &str) -> Result<Value, FetchError> {
+    get_with_token(USAGE_URL, token)
+}
+
+fn get_with_token(url: &str, token: &str) -> Result<Value, FetchError> {
     let auth = format!("Bearer {token}");
-    get_json(USAGE_URL, &[("Authorization", auth.as_str()), ("anthropic-beta", BETA), ("User-Agent", "claude-code/2.1.0")])
+    get_json(url, &[("Authorization", auth.as_str()), ("anthropic-beta", BETA), ("User-Agent", "claude-code/2.1.0")])
+}
+
+/// 토큰이 속한 조직 UUID. 못 얻으면 None (호출하는 쪽은 "다른 계정"으로 간주).
+/// `.claude.json` 의 계정 정보는 실제 토큰의 계정과 다를 수 있어 쓰지 않는다.
+#[cfg(windows)]
+pub(crate) fn org_uuid(token: &str) -> Option<String> {
+    let v = get_with_token(PROFILE_URL, token).ok()?;
+    v.get("organization")?.get("uuid")?.as_str().filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+/// Claude Code 가 저장해 둔 만료되지 않은 접근 토큰 (Windows 는 파일에만 저장된다).
+#[cfg(windows)]
+pub(crate) fn code_token() -> Option<String> {
+    let json = std::fs::read_to_string(credentials_file()?).ok()?;
+    parse_creds(&json).filter(|c| !c.expired()).map(|c| c.token)
 }
 
 impl Provider for Claude {
