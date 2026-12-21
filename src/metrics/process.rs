@@ -33,6 +33,15 @@ pub fn top(sys: &System, n: usize) -> TopStats {
     TopStats { cpu, mem }
 }
 
+fn is_ollama(p: &sysinfo::Process) -> bool {
+    p.name().to_string_lossy().to_lowercase().contains("ollama")
+}
+
+/// 프로세스 목록에 ollama 가 있는지 (최근 refresh 기준)
+pub fn ollama_seen(sys: &System) -> bool {
+    sys.processes().values().any(is_ollama)
+}
+
 /// 이름에 "ollama" 가 들어간 프로세스 추적.
 #[derive(Default)]
 pub struct OllamaTracker {
@@ -50,7 +59,7 @@ impl OllamaTracker {
         let current: HashSet<Pid> = sys
             .processes()
             .iter()
-            .filter(|(_, p)| p.name().to_string_lossy().to_lowercase().contains("ollama"))
+            .filter(|(_, p)| is_ollama(p))
             .map(|(pid, _)| *pid)
             .collect();
         let has_new = current.iter().any(|p| !self.pids.contains(p));

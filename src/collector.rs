@@ -199,12 +199,12 @@ impl Collector {
 
         if periodic {
             bat = self.charger.view();
-            ol_api = ollama::running_model();
             thermal = Some(self.thermal.read());
             fans = Some(self.smc.fans());
 
             process::refresh(&mut self.sys);
             procs_refreshed = true;
+            ol_api = ollama::running_model(process::ollama_seen(&self.sys));
             let t = process::top(&self.sys, TOP_N);
             if just_opened {
                 // 처음 열었을 때의 CPU % 는 오랜 구간의 평균이므로 버리고 다음 회차에 다시 수집

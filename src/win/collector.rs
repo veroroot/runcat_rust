@@ -80,7 +80,7 @@ impl Collector {
         if periodic {
             process::refresh(&mut self.sys);
             top = Some(process::top(&self.sys, TOP_N));
-            ol_api = ollama::running_model();
+            ol_api = ollama::running_model(process::ollama_seen(&self.sys));
             if let Some(api) = &ol_api {
                 if !self.details_cache.contains_key(&api.model) {
                     if self.details_cache.len() >= DETAILS_CACHE_MAX {
