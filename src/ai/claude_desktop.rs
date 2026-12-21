@@ -44,7 +44,7 @@ mod windows_impl {
     use super::super::claude::{self, Claude};
     use super::super::http::num;
     use super::super::time::now_unix;
-    use super::{FetchError, FetchResult};
+    use super::super::{FetchError, FetchResult};
     use crate::state::ProviderUsage;
     use crate::win::dpapi;
 
