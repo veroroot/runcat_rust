@@ -45,6 +45,11 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
     세션을 열어 둔 채 오래 잠자기했다면 깨어난 뒤 `claude` 에서 한 번 입력하면 1분 안에 다시 표시됩니다.
   - 만료 상태에서는 1분마다 저장된 토큰만 다시 확인합니다 (서비스로 요청하지 않음).
   - 잠자기에서 깨어난 직후 네트워크가 아직 붙지 않았으면 30초 간격으로 다시 시도합니다.
+- **Claude 사용량은 Claude Code 로그인으로 가져오며, 계정 단위 값입니다.**
+  5시간 · 주간 한도는 Claude Code · Claude Desktop · claude.ai 웹이 함께 쓰므로,
+  Claude Code 에 Desktop 과 **같은 계정**으로 로그인해 두면 Desktop · 웹에서 쓴 양도 함께 반영됩니다.
+  Claude Desktop 만 쓰는 경우는 표시되지 않습니다 (Desktop 의 로그인 쿠키는 전체 계정 권한이라 읽지 않음).
+  여러 계정 중 표시되는 것은 기본 설정 폴더(`~/.claude`)로 `claude` 에 로그인한 **한 계정**입니다.
 - **Claude 첫 실행 시 macOS가 Keychain 접근 허용을 묻습니다** (`security`가 "Claude Code-credentials"에 접근).
   "항상 허용"을 누르세요. "거부"를 누르면 24시간 동안(또는 RunCat 재시작 전까지) 다시 묻지 않습니다.
 - 토큰은 각 서비스의 공식 도메인(api.anthropic.com, chatgpt.com, cursor.com)으로만 전송되며 저장·기록하지 않습니다.
