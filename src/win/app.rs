@@ -122,7 +122,8 @@ pub struct App {
     settings: SettingsItems,
 
     frames: Vec<Pixmap>,
-    icons: Vec<icons::IconImage>,
+    /// 지금 크기 · 색으로 만든 프레임 아이콘. 복제해도 같은 HICON 을 공유하므로 프레임마다 새로 만들지 않는다.
+    icons: Vec<Icon>,
     icon_key: Option<(u32, (u8, u8, u8))>,
     frame: usize,
     light_taskbar: bool,
@@ -414,15 +415,17 @@ impl App {
         });
         let size = sys::tray_icon_px();
         if self.icon_key != Some((size, color)) {
-            self.icons = self.frames.iter().filter_map(|f| icons::render(f, size, color)).collect();
+            self.icons = self
+                .frames
+                .iter()
+                .filter_map(|f| icons::render(f, size, color))
+                .filter_map(|img| Icon::from_rgba(img.rgba, img.size, img.size).ok())
+                .collect();
             self.icon_key = Some((size, color));
         }
         if !self.icons.is_empty() {
             self.frame = (self.frame + 1) % self.icons.len();
-            let img = &self.icons[self.frame];
-            if let Ok(icon) = Icon::from_rgba(img.rgba.clone(), img.size, img.size) {
-                let _ = self.tray.set_icon(Some(icon));
-            }
+            let _ = self.tray.set_icon(Some(self.icons[self.frame].clone()));
         }
         // 배터리 사용 중 + 저부하면 1.5배 느리게
         animation_interval(load) * if !plugged && load < 20.0 { 1.5 } else { 1.0 }
