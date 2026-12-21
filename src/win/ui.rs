@@ -86,7 +86,8 @@ fn ui_thread(
     actions: Sender<Action>,
     main_thread: u32,
 ) {
-    let fonts = fonts();
+    // 맑은 고딕(수 MB)은 처음 창을 열 때 읽는다. 대시보드를 쓰지 않으면 메모리에 올리지 않는다.
+    let mut fonts: Option<egui::FontDefinitions> = None;
     // 대시보드가 포커스를 잃어 닫힌 시각. 트레이 아이콘을 다시 눌러 닫은 경우 바로 다시 열지 않는다.
     let mut dashboard_closed: Option<Instant> = None;
     while let Ok(mut req) = rx.recv() {
@@ -103,6 +104,7 @@ fn ui_thread(
         loop {
             let next: Arc<Mutex<Option<Request>>> = Arc::new(Mutex::new(None));
             let options = native_options(&req);
+            let fonts = fonts.get_or_insert_with(load_fonts);
             let (page, fonts, next2, slot2, shared2, actions2) =
                 (req.page, fonts.clone(), next.clone(), slot.clone(), shared.clone(), actions.clone());
             let rx_ref = &rx;
@@ -140,7 +142,7 @@ fn ui_thread(
 }
 
 /// 기본 글꼴 + 맑은 고딕 (한글). 없으면 기본 글꼴만 쓴다.
-fn fonts() -> egui::FontDefinitions {
+fn load_fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
     for file in ["malgun.ttf", "malgunsl.ttf"] {
