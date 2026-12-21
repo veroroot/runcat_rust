@@ -104,6 +104,7 @@ struct SettingsItems {
     ai_alerts: CheckMenuItem,
     presets: Vec<CheckMenuItem>,
     sys_alerts: CheckMenuItem,
+    claude_desktop: CheckMenuItem,
     sleep: Vec<CheckMenuItem>,
     autostart: CheckMenuItem,
     hotkey: CheckMenuItem,
@@ -210,6 +211,11 @@ impl App {
             })
             .collect();
         let sys_alerts = check(&mut actions, t("배터리 부족 알림 (20% · 10%)", "Low battery alerts (20% · 10%)"), Action::SysAlerts);
+        let claude_desktop = check(
+            &mut actions,
+            t("Claude Desktop 사용량도 표시", "Also show Claude Desktop usage"),
+            Action::ClaudeDesktop,
+        );
         let sleep: Vec<CheckMenuItem> = SLEEP_OPTIONS
             .iter()
             .enumerate()
@@ -252,6 +258,7 @@ impl App {
                 &status_color,
                 &PredefinedMenuItem::separator(),
                 &alerts_menu,
+                &claude_desktop,
                 &PredefinedMenuItem::separator(),
                 &autostart,
                 &hotkey,
@@ -313,6 +320,7 @@ impl App {
                 ai_alerts,
                 presets,
                 sys_alerts,
+                claude_desktop,
                 sleep,
                 autostart,
                 hotkey,
@@ -632,6 +640,7 @@ impl App {
             item.set_enabled(ai_on);
         }
         st.sys_alerts.set_checked(self.shared.sys_alerts.load(Ordering::Relaxed));
+        st.claude_desktop.set_checked(self.shared.claude_desktop.load(Ordering::Relaxed));
         let sleep_idx = match self.sleep_until {
             None => 0,
             Some(None) => SLEEP_OPTIONS.len() - 1,
