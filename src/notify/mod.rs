@@ -57,7 +57,7 @@ pub struct Alert {
 /// 서비스별 사용량 확인 페이지 (알림 클릭 시)
 pub fn usage_url(provider: &str) -> Option<&'static str> {
     match provider {
-        "Claude" => Some("https://claude.ai/settings/usage"),
+        "Claude" | "Claude Desktop" => Some("https://claude.ai/settings/usage"),
         "Codex" => Some("https://chatgpt.com/codex/settings/usage"),
         "Cursor" => Some("https://cursor.com/dashboard?tab=usage"),
         _ => None,

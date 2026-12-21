@@ -7,6 +7,7 @@
 //! 주의: 세 API 모두 공개 문서가 없는 내부 엔드포인트라 예고 없이 바뀔 수 있다.
 
 mod claude;
+mod claude_desktop;
 mod codex;
 mod cursor;
 mod http;
@@ -23,7 +24,7 @@ use crate::notify::{self, AlertTracker};
 use crate::state::{AiStatus, ProviderUsage, Shared};
 
 /// 메뉴 표시 순서. `State::ai` 의 인덱스와 같다.
-pub const PROVIDERS: [&str; 3] = ["Claude", "Codex", "Cursor"];
+pub const PROVIDERS: [&str; 4] = ["Claude", "Codex", "Cursor", "Claude Desktop"];
 
 /// 조회 실패 종류에 따라 표시와 재시도 간격이 달라진다.
 #[derive(Debug)]
@@ -149,8 +150,12 @@ pub fn run(shared: Arc<Shared>) {
     #[cfg(target_os = "macos")]
     crate::ffi::set_current_thread_utility_qos();
     let now = Instant::now();
-    let providers: [Box<dyn Provider>; 3] =
-        [Box::new(claude::Claude::new()), Box::new(codex::Codex), Box::new(cursor::Cursor)];
+    let providers: [Box<dyn Provider>; 4] = [
+        Box::new(claude::Claude::new()),
+        Box::new(codex::Codex),
+        Box::new(cursor::Cursor),
+        Box::new(claude_desktop::ClaudeDesktop::new()),
+    ];
     let mut slots: Vec<Slot> = providers
         .into_iter()
         .map(|provider| Slot { provider, next_at: now, last_attempt: None, blocked_until: None })
@@ -162,11 +167,23 @@ pub fn run(shared: Arc<Shared>) {
     let mut last_mono = Instant::now();
     let mut woke_from_sleep = false;
     let mut woke_at: Option<Instant> = None;
+    // Claude Desktop 조회 설정이 꺼짐→켜짐으로 바뀌면 그 슬롯을 바로 조회한다.
+    let cd_index = PROVIDERS.iter().position(|p| *p == "Claude Desktop");
+    let mut cd_enabled = shared.claude_desktop.load(Ordering::Relaxed);
 
     loop {
         let menu_open = shared.lock().menu_open;
         // 메뉴가 열려 있으면 화면은 분명히 켜져 있다 (깨어남 알림을 놓쳤을 때의 안전장치).
         let screen_off = shared.screen_off.load(Ordering::Relaxed) && !menu_open;
+
+        let cd_now = shared.claude_desktop.load(Ordering::Relaxed);
+        if cd_now && !cd_enabled {
+            if let Some(slot) = cd_index.and_then(|i| slots.get_mut(i)) {
+                slot.next_at = Instant::now();
+                slot.blocked_until = None;
+            }
+        }
+        cd_enabled = cd_now;
 
         let (wall, mono) = (time::now_unix(), Instant::now());
         let slept = (wall - last_wall) - mono.duration_since(last_mono).as_secs() as i64;

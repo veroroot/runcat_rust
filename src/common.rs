@@ -60,6 +60,8 @@ e.g. 80% · 95%: once when the Claude 5-hour limit passes 80%, once more at 95%.
 The same threshold is not repeated for the same limit; alerts start over after the limit resets.\n\
 95% and above shows as 'almost exhausted'. Click an alert to open that service's usage page.";
 pub const KEY_SYS_ALERTS: &str = "systemAlerts";
+/// Windows 전용: Claude Desktop 로그인으로도 사용량 조회 (기본 꺼짐)
+pub const KEY_CLAUDE_DESKTOP: &str = "claudeDesktopUsage";
 /// 예전 버전의 "사용자 이미지 사용" 설정 (runnerKind 가 없을 때만 참고)
 pub const KEY_CUSTOM_RUNNER_LEGACY: &str = "customRunner";
 pub const KEY_RUNNER: &str = "runnerKind";
