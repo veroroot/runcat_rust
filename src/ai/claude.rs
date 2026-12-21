@@ -164,6 +164,11 @@ impl Claude {
     }
 }
 
+fn request(creds: &Creds) -> Result<Value, FetchError> {
+    let auth = format!("Bearer {}", creds.token);
+    get_json(USAGE_URL, &[("Authorization", auth.as_str()), ("anthropic-beta", BETA), ("User-Agent", "claude-code/2.1.0")])
+}
+
 impl Provider for Claude {
     fn fetch(&mut self) -> FetchResult {
         if self.creds.as_ref().map_or(true, Creds::expired) {
@@ -171,15 +176,19 @@ impl Provider for Claude {
         }
         let Some(creds) = &self.creds else { return Err(FetchError::NotConfigured) };
         if creds.expired() {
-            return Err(FetchError::Auth(crate::i18n::t("토큰 만료 — claude 를 실행하면 갱신됩니다", "Token expired — run claude to refresh").into()));
+            return Err(FetchError::Expired(crate::i18n::t("토큰 만료 — claude 를 실행하면 갱신됩니다", "Token expired — run claude to refresh").into()));
         }
 
-        let plan = creds.plan.clone();
-        let auth = format!("Bearer {}", creds.token);
-        let result = get_json(
-            USAGE_URL,
-            &[("Authorization", auth.as_str()), ("anthropic-beta", BETA), ("User-Agent", "claude-code/2.1.0")],
-        );
+        let mut result = request(creds);
+        if matches!(result, Err(FetchError::Auth(_))) {
+            // claude 가 그 사이 토큰을 갱신해 예전 토큰이 무효가 된 경우: 저장소의 새 토큰으로 한 번 더.
+            let old = creds.token.clone();
+            self.creds = self.load_creds();
+            if let Some(fresh) = self.creds.as_ref().filter(|c| c.token != old && !c.expired()) {
+                result = request(fresh);
+            }
+        }
+        let plan = self.creds.as_ref().and_then(|c| c.plan.clone());
         match result {
             Ok(v) => Ok(ProviderUsage { plan, ..Self::usage(&v) }),
             Err(FetchError::Auth(_)) => {

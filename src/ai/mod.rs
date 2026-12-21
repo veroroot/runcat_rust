@@ -30,8 +30,10 @@ pub const PROVIDERS: [&str; 3] = ["Claude", "Codex", "Cursor"];
 pub enum FetchError {
     /// 로그인 정보 없음 (앱 미설치/로그아웃) → 메뉴에서 숨김
     NotConfigured,
-    /// 토큰 만료/거부 → 사용자 조치 필요 메시지 표시
+    /// 서버가 토큰을 거부 (401/403) → 사용자 조치 필요 메시지 표시
     Auth(String),
+    /// 저장된 토큰의 만료 시각이 지남 → 원래 앱이 갱신하면 바로 반영되도록 로컬 파일만 자주 다시 본다
+    Expired(String),
     /// 네트워크 오류 등 일시적 문제 → 이전 값을 유지
     Transient(String),
     /// 429. 다음 시도까지 기다릴 초
@@ -47,6 +49,11 @@ trait Provider: Send {
 const OK_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const RETRY_INTERVAL: Duration = Duration::from_secs(2 * 60);
 const IDLE_INTERVAL: Duration = Duration::from_secs(10 * 60);
+/// 토큰 만료 상태에서 저장소를 다시 읽는 간격 (네트워크 요청 없음)
+const EXPIRED_INTERVAL: Duration = Duration::from_secs(60);
+/// 깨어난 직후 이 시간 안에 네트워크 오류가 나면 짧게 다시 시도한다 (Wi-Fi 재연결 대기)
+const AFTER_WAKE_WINDOW: Duration = Duration::from_secs(3 * 60);
+const AFTER_WAKE_RETRY: Duration = Duration::from_secs(30);
 /// 메뉴를 열었을 때, 마지막 시도가 이보다 오래됐으면 즉시 다시 조회.
 /// 메뉴를 자주 열어도 서비스에 요청이 몰리지 않도록 (Claude 는 429 를 자주 준다) 2분으로 둔다.
 const MENU_OPEN_REFRESH: Duration = Duration::from_secs(2 * 60);
@@ -121,6 +128,7 @@ fn merge(prev: &AiStatus, result: FetchResult) -> (AiStatus, Duration, Option<Du
         Ok(u) => (AiStatus::Ok(ProviderUsage { fetched_at: time::now_unix(), stale: false, ..u }), OK_INTERVAL, None),
         Err(FetchError::NotConfigured) => (AiStatus::NotConfigured, IDLE_INTERVAL, None),
         Err(FetchError::Auth(msg)) => (AiStatus::Error(msg), IDLE_INTERVAL, None),
+        Err(FetchError::Expired(msg)) => (AiStatus::Error(msg), EXPIRED_INTERVAL, None),
         Err(FetchError::Transient(msg)) => (keep_stale(prev, msg), RETRY_INTERVAL, None),
         Err(FetchError::RateLimited(secs)) => {
             let wait = Duration::from_secs(secs.max(OK_INTERVAL.as_secs()));
@@ -153,10 +161,12 @@ pub fn run(shared: Arc<Shared>) {
     let mut last_wall = time::now_unix();
     let mut last_mono = Instant::now();
     let mut woke_from_sleep = false;
+    let mut woke_at: Option<Instant> = None;
 
     loop {
         let menu_open = shared.lock().menu_open;
-        let screen_off = shared.screen_off.load(Ordering::Relaxed);
+        // 메뉴가 열려 있으면 화면은 분명히 켜져 있다 (깨어남 알림을 놓쳤을 때의 안전장치).
+        let screen_off = shared.screen_off.load(Ordering::Relaxed) && !menu_open;
 
         let (wall, mono) = (time::now_unix(), Instant::now());
         let slept = (wall - last_wall) - mono.duration_since(last_mono).as_secs() as i64;
@@ -165,6 +175,7 @@ pub fn run(shared: Arc<Shared>) {
         woke_from_sleep |= slept > SLEEP_DETECT_SECS;
         if woke_from_sleep && !screen_off {
             woke_from_sleep = false;
+            woke_at = Some(mono);
             // 깨어난 직후: 몇 시간 전 값이 남아 있으므로 네트워크가 붙을 시간을 두고 곧 다시 조회
             for slot in &mut slots {
                 if slot.blocked_until.is_none_or(|b| mono >= b) {
@@ -187,8 +198,12 @@ pub fn run(shared: Arc<Shared>) {
                         u
                     });
 
+                let transient = matches!(result, Err(FetchError::Transient(_)));
                 let mut s = shared.lock();
-                let (status, next, block) = merge(&s.ai[i], result);
+                let (status, mut next, block) = merge(&s.ai[i], result);
+                if transient && woke_at.is_some_and(|w| now.duration_since(w) < AFTER_WAKE_WINDOW) {
+                    next = AFTER_WAKE_RETRY;
+                }
                 // 새로 받은 값으로만 경고 판단 (이전 값 유지 중이면 stale 이라 건너뜀)
                 let pending = match &status {
                     AiStatus::Ok(u) => alerts.check(

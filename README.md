@@ -37,6 +37,10 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
   조회에 실패해 이전 값을 보여 줄 때는 언제 받은 값인지("12분 전 값") 함께 표시합니다.
 - 각 앱이 저장해 둔 로그인 토큰을 **읽기만** 하고 갱신하지 않습니다(갱신하면 원래 앱의 로그인이 끊길 수 있음).
   "토큰 만료"가 보이면 해당 앱(`claude`, `codex`, Cursor)을 한 번 실행하면 됩니다.
+  - Claude Code 의 접근 토큰은 몇 시간마다 만료되고, `claude` 가 **요청을 보낼 때** 갱신합니다.
+    세션을 열어 둔 채 오래 잠자기했다면 깨어난 뒤 `claude` 에서 한 번 입력하면 1분 안에 다시 표시됩니다.
+  - 만료 상태에서는 1분마다 저장된 토큰만 다시 확인합니다 (서비스로 요청하지 않음).
+  - 잠자기에서 깨어난 직후 네트워크가 아직 붙지 않았으면 30초 간격으로 다시 시도합니다.
 - **Claude 첫 실행 시 macOS가 Keychain 접근 허용을 묻습니다** (`security`가 "Claude Code-credentials"에 접근).
   "항상 허용"을 누르세요. "거부"를 누르면 24시간 동안(또는 RunCat 재시작 전까지) 다시 묻지 않습니다.
 - 토큰은 각 서비스의 공식 도메인(api.anthropic.com, chatgpt.com, cursor.com)으로만 전송되며 저장·기록하지 않습니다.
@@ -290,14 +294,14 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 ## 릴리스 만들기
 
 1. `Cargo.toml` 의 `version` 을 올려 develop 에 반영하고, develop → main 으로 merge 합니다.
-2. main 에서 태그를 push 합니다. 태그는 `v` + Cargo.toml 버전이어야 합니다.
+2. GitHub → **Releases → Draft a new release** 에서 새 태그(`v` + Cargo.toml 버전, 예: `v0.3.0`, 대상 `main`)를 만들고
+   제목 · 노트를 써서 **Publish release** 를 누릅니다. 명령줄로는:
    ```bash
-   git checkout main && git pull
-   git tag v0.2.0
-   git push origin v0.2.0
+   gh release create v0.3.0 --target main --title "RunCat 0.3.0" --notes-file notes.md
    ```
 3. Actions 의 **Release** 워크플로가 Windows 설치 파일 · zip, macOS 유니버설 `.app` zip, `SHA256SUMS.txt` 를 만들어
-   GitHub Release 에 올립니다 (10분 안팎).
+   그 Release 에 올립니다 (10분 안팎). 노트는 그대로 둡니다.
+   태그만 push 하는 것으로는 워크플로가 돌지 않습니다 (Release 게시와 겹쳐 두 번 빌드되지 않도록).
 
 ## 프로젝트 구조
 
