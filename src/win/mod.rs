@@ -7,6 +7,7 @@ mod collector;
 mod gpu;
 mod icons;
 mod ui;
+pub mod dpapi;
 pub mod prefs;
 pub mod sys;
 
