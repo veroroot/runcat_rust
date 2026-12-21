@@ -43,6 +43,7 @@ pub enum Action {
     AiAlerts,
     Preset(usize),
     SysAlerts,
+    ClaudeDesktop,
     Sleep(usize),
     Autostart,
     Hotkey,
@@ -144,6 +145,7 @@ pub fn load_alert_settings(shared: &Shared) {
     let preset = usize::try_from(prefs::get_int(KEY_ALERT_PRESET).unwrap_or(0)).unwrap_or(0);
     shared.alert_preset.store(preset.min(notify::ALERT_PRESETS.len() - 1), Ordering::Relaxed);
     shared.sys_alerts.store(prefs::get_bool(KEY_SYS_ALERTS, true), Ordering::Relaxed);
+    shared.claude_desktop.store(prefs::get_bool(KEY_CLAUDE_DESKTOP, false), Ordering::Relaxed);
 }
 
 /// 메뉴 글자에서 '&' 는 밑줄(단축 글자) 표시이므로 그대로 보이게 바꾼다.
@@ -528,6 +530,13 @@ impl App {
                 let on = !self.shared.sys_alerts.load(Ordering::Relaxed);
                 self.shared.sys_alerts.store(on, Ordering::Relaxed);
                 prefs::set_bool(KEY_SYS_ALERTS, on);
+            }
+            Action::ClaudeDesktop => {
+                let on = !self.shared.claude_desktop.load(Ordering::Relaxed);
+                self.shared.claude_desktop.store(on, Ordering::Relaxed);
+                prefs::set_bool(KEY_CLAUDE_DESKTOP, on);
+                // 켜면 AI 조회 스레드가 Desktop 슬롯을 바로 조회하도록 깨운다.
+                self.shared.ai.wake();
             }
             Action::Sleep(i) => self.set_sleep(i),
             Action::Autostart => {

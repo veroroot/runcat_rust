@@ -14,6 +14,13 @@ pub const KEY_SPEED_SOURCE: &str = "speedSource";
 pub const KEY_HOTKEY: &str = "globalHotkey";
 pub const KEY_DASHBOARD: &str = "dashboard";
 
+/// 이 프로젝트와, 아이디어 · 원본을 제공한 stchun 님의 Python 버전 (설정 창 아래쪽에 표시)
+#[cfg(windows)]
+pub const APP_REPO_URL: &str = "https://github.com/veroroot/runcat_rust";
+pub const ORIGINAL_REPO_URL: &str = "https://github.com/stchun/runcat_python";
+pub const ORIGINAL_CREDIT_KO: &str = "아이디어 · 원본: stchun / runcat_python";
+pub const ORIGINAL_CREDIT_EN: &str = "Idea & original: stchun / runcat_python";
+
 /// 러너 속도 기준 = 저장값 = 메뉴 tag
 pub const SPEED_SOURCES: [(&str, &str); 4] = [
     ("CPU · GPU 중 높은 값 (기본)", "Higher of CPU · GPU (default)"),
@@ -53,6 +60,9 @@ e.g. 80% · 95%: once when the Claude 5-hour limit passes 80%, once more at 95%.
 The same threshold is not repeated for the same limit; alerts start over after the limit resets.\n\
 95% and above shows as 'almost exhausted'. Click an alert to open that service's usage page.";
 pub const KEY_SYS_ALERTS: &str = "systemAlerts";
+/// Windows 전용: Claude Desktop 로그인으로도 사용량 조회 (기본 꺼짐)
+#[cfg(windows)]
+pub const KEY_CLAUDE_DESKTOP: &str = "claudeDesktopUsage";
 /// 예전 버전의 "사용자 이미지 사용" 설정 (runnerKind 가 없을 때만 참고)
 pub const KEY_CUSTOM_RUNNER_LEGACY: &str = "customRunner";
 pub const KEY_RUNNER: &str = "runnerKind";

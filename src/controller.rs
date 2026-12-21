@@ -515,6 +515,11 @@ define_class!(
             guard(|| self.select_runner(usize::try_from(appkit::item_tag(sender)).unwrap_or(RUNNER_CAT), true));
         }
 
+        #[unsafe(method(openOriginalProject:))]
+        fn on_open_original_project(&self, _sender: &AnyObject) {
+            guard(|| appkit::open_url(ORIGINAL_REPO_URL));
+        }
+
         #[unsafe(method(openRunnerFolder:))]
         fn on_open_runner_folder(&self, _sender: &AnyObject) {
             guard(crate::runner::open_custom_folder);

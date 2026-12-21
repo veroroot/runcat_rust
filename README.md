@@ -1,5 +1,9 @@
 # RunCat (Rust)
 
+> <a href="https://github.com/stchun"><img src="https://github.com/stchun.png?size=80" width="40" height="40" align="left" alt="stchun"></a>
+> **아이디어 · 원본: [@stchun](https://github.com/stchun) 님의 [runcat_python](https://github.com/stchun/runcat_python)**<br>
+> 이 프로젝트는 stchun 님이 만든 Python 버전에서 시작했습니다. 기능 구성과 고양이 이미지가 원본에서 왔습니다. 감사합니다!
+
 [runcat_python](https://github.com/stchun/runcat_python)을 Rust로 포팅한 macOS 메뉴바 리소스 모니터입니다.
 **Windows 11 트레이 버전**도 함께 제공합니다 (아래 [Windows](#windows) 참고).
 고양이 아이콘이 CPU/GPU 부하에 따라 빨리 달리고, 메뉴를 열면 시스템 상태를 자세히 보여줍니다.
@@ -41,6 +45,15 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
     세션을 열어 둔 채 오래 잠자기했다면 깨어난 뒤 `claude` 에서 한 번 입력하면 1분 안에 다시 표시됩니다.
   - 만료 상태에서는 1분마다 저장된 토큰만 다시 확인합니다 (서비스로 요청하지 않음).
   - 잠자기에서 깨어난 직후 네트워크가 아직 붙지 않았으면 30초 간격으로 다시 시도합니다.
+- **Claude 사용량은 Claude Code 로그인으로 가져오며, 계정 단위 값입니다.**
+  5시간 · 주간 한도는 Claude Code · Claude Desktop · claude.ai 웹이 함께 쓰므로,
+  Claude Code 에 Desktop 과 **같은 계정**으로 로그인해 두면 Desktop · 웹에서 쓴 양도 함께 반영됩니다.
+  표시되는 것은 기본 설정 폴더(`~/.claude`)로 `claude` 에 로그인한 **한 계정**입니다.
+- **Claude Desktop 사용량 (Windows, 선택 기능, 기본 꺼짐).**
+  Claude Code 와 **다른 계정**을 Desktop 에서 쓰는 경우, 설정 → Claude Desktop 에서 켜면
+  "Claude Desktop" 줄이 따로 추가됩니다. Desktop 이 저장해 둔 OAuth 토큰(범위가 제한된 사용량용 토큰)을
+  **읽기만** 하고 갱신하지 않으며, Claude Code 와 같은 `api.anthropic.com` 으로만 보냅니다.
+  Claude Code 와 계정·조직이 같으면 같은 수치가 두 줄로 보일 수 있습니다. macOS 는 저장 방식이 달라 아직 지원하지 않습니다.
 - **Claude 첫 실행 시 macOS가 Keychain 접근 허용을 묻습니다** (`security`가 "Claude Code-credentials"에 접근).
   "항상 허용"을 누르세요. "거부"를 누르면 24시간 동안(또는 RunCat 재시작 전까지) 다시 묻지 않습니다.
 - 토큰은 각 서비스의 공식 도메인(api.anthropic.com, chatgpt.com, cursor.com)으로만 전송되며 저장·기록하지 않습니다.
@@ -274,7 +287,7 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 - **오른쪽 클릭**하면 메뉴가 열립니다. 마우스를 올리면 CPU · 메모리 · AI 사용량 요약이 보입니다.
   - 메뉴: 지표 · 상위 프로세스 · AI 사용량 · Ollama, **대시보드 열기**, **설정…**, 잠자기 방지, 빠른 설정, 상태 요약 복사, 작업 관리자 열기.
 - **설정 창**: Windows 시작 시 자동 실행, 단축키, 언어, 러너 모양 · 사용자 이미지 폴더, 달리는 속도 기준, 상태 색,
-  AI 사용량 경고(기준 선택) · 배터리 부족 알림. 메뉴의 **빠른 설정**에서도 같은 항목을 바꿀 수 있습니다.
+  AI 사용량 경고(기준 선택) · 배터리 부족 알림, Claude Desktop 사용량 표시(기본 꺼짐). 메뉴의 **빠른 설정**에서도 바꿀 수 있습니다.
 - **전역 단축키** `Ctrl+Alt+R` (설정에서 켜기): 어디서든 대시보드를 엽니다. 다른 프로그램이 쓰고 있으면 알려 줍니다.
 - **사용자 러너 이미지**: 러너 모양 → 사용자 이미지 폴더 열기… 로 `%APPDATA%\RunCat-Rust\runner` 에 PNG 2 ~ 30장을 넣고
   **사용자 이미지**를 고릅니다 (macOS 와 같은 규칙, 폴더의 README.txt 참고).
@@ -336,7 +349,8 @@ src/
   format.rs        막대/숫자 포맷, 애니메이션 간격
   ffi.rs           CoreFoundation / IOKit FFI 선언과 헬퍼
   ai/              Claude / Codex / Cursor 사용량 조회 스레드
-    claude.rs codex.rs cursor.rs http.rs time.rs
+    claude.rs codex.rs cursor.rs claude_desktop.rs http.rs time.rs
+                   claude_desktop.rs = Windows 전용, Claude Desktop 토큰으로 조회
   metrics/
     gpu.rs smc.rs thermal.rs battery.rs disk.rs network.rs process.rs ollama.rs
 assets/            고양이 프레임 PNG, AppIcon.icns (원본에서 복사)
@@ -369,8 +383,9 @@ build.rs           Windows exe 아이콘 · 버전 정보 (assets/AppIcon.ico)
 
 ## 출처
 
-- **원본 프로젝트:** [stchun/runcat_python](https://github.com/stchun/runcat_python)
-  - 이 프로젝트는 위 Python 버전의 기능·구조를 Rust로 옮긴 것입니다.
+- **원본 · 아이디어 제공:** [@stchun](https://github.com/stchun) 님의 [runcat_python](https://github.com/stchun/runcat_python)
+  - 이 프로젝트는 위 Python 버전의 아이디어와 기능·구조를 Rust로 옮긴 것입니다.
+  - 앱의 설정 창 아래쪽에서도 원본 프로젝트로 이동할 수 있습니다.
   - `assets/frames/*.png`(고양이 애니메이션 프레임)와 `assets/AppIcon.icns`는 원본 저장소에서 가져온 파일입니다.
 - **UI 참고:** [runcat-dev/RunCatNeo](https://github.com/runcat-dev/RunCatNeo) (Apache-2.0) — 항목별 아이콘 구성,
   메뉴 막대 지표 표시, 레이어 기반 애니메이션 아이디어를 참고했습니다. 코드·이미지는 가져오지 않았습니다.

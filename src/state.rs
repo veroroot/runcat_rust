@@ -160,7 +160,7 @@ pub struct State {
     pub ollama_proc: Option<OllamaProc>,
     pub history: History,
     /// AI 서비스 사용량 (`ai::PROVIDERS` 순서)
-    pub ai: [AiStatus; 3],
+    pub ai: [AiStatus; 4],
 
     pub menu_open: bool,
     pub menu_just_opened: bool,
@@ -211,6 +211,8 @@ pub struct Shared {
     pub alert_preset: AtomicUsize,
     /// 설정: CPU 고온 · 배터리 부족 알림
     pub sys_alerts: AtomicBool,
+    /// 설정(Windows): Claude Desktop 로그인으로도 사용량 조회 (기본 꺼짐)
+    pub claude_desktop: AtomicBool,
 }
 
 impl Shared {

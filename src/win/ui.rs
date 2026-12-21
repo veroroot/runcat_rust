@@ -681,12 +681,37 @@ impl UiApp<'_> {
                 self.send(&ctx, Action::SysAlerts);
             }
 
+            ui.add_space(12.0);
+            ui.heading(t("Claude Desktop", "Claude Desktop"));
+            let mut cd = self.shared.claude_desktop.load(Ordering::Relaxed);
+            if ui
+                .checkbox(
+                    &mut cd,
+                    t("Claude Desktop 사용량도 표시", "Also show Claude Desktop usage"),
+                )
+                .changed()
+            {
+                self.send(&ctx, Action::ClaudeDesktop);
+            }
+            ui.label(
+                RichText::new(t(
+                    "Claude Code 와 다른 계정을 Desktop 에서 쓸 때, Desktop 의 로그인 정보를 읽어 사용량을 따로 보여 줍니다. 읽기만 하며 갱신하지 않습니다.",
+                    "Reads the Claude Desktop login to show its usage separately, for when Desktop uses a different account than Claude Code. Read-only; never refreshed.",
+                ))
+                .small()
+                .weak(),
+            );
+
             ui.add_space(16.0);
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("RunCat {}", env!("CARGO_PKG_VERSION"))).small().weak());
                 if ui.link(RichText::new("GitHub").small()).clicked() {
-                    sys::open("https://github.com/veroroot/runcat_rust");
+                    sys::open(APP_REPO_URL);
+                }
+                ui.label(RichText::new("·").small().weak());
+                if ui.link(RichText::new(pick(ORIGINAL_CREDIT_KO, ORIGINAL_CREDIT_EN)).small()).clicked() {
+                    sys::open(ORIGINAL_REPO_URL);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(t("대시보드", "Dashboard")).clicked() {
