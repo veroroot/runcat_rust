@@ -167,7 +167,8 @@ pub fn run(shared: Arc<Shared>) {
     let mut last_mono = Instant::now();
     let mut woke_from_sleep = false;
     let mut woke_at: Option<Instant> = None;
-    // Claude Desktop 조회 설정이 꺼짐→켜짐으로 바뀌면 그 슬롯을 바로 조회한다.
+    // Claude Desktop 조회 설정이 바뀌면(켜짐 · 꺼짐 모두) 그 슬롯을 바로 다시 조회한다.
+    // 꺼지면 provider 가 네트워크 없이 NotConfigured 를 돌려줘 줄이 바로 사라진다.
     let cd_index = PROVIDERS.iter().position(|p| *p == "Claude Desktop");
     let mut cd_enabled = shared.claude_desktop.load(Ordering::Relaxed);
 
@@ -177,7 +178,7 @@ pub fn run(shared: Arc<Shared>) {
         let screen_off = shared.screen_off.load(Ordering::Relaxed) && !menu_open;
 
         let cd_now = shared.claude_desktop.load(Ordering::Relaxed);
-        if cd_now && !cd_enabled {
+        if cd_now != cd_enabled {
             if let Some(slot) = cd_index.and_then(|i| slots.get_mut(i)) {
                 slot.next_at = Instant::now();
                 slot.blocked_until = None;

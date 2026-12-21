@@ -541,9 +541,11 @@ impl App {
             }
             Action::ClaudeDesktop => {
                 let on = !self.shared.claude_desktop.load(Ordering::Relaxed);
-                self.shared.claude_desktop.store(on, Ordering::Relaxed);
+                // 저장을 먼저: AI 스레드는 공유 값이 바뀐 것을 보고 바로 다시 조회하는데,
+                // 그때 provider 가 읽는 저장값이 이미 새 값이어야 한다.
                 prefs::set_bool(KEY_CLAUDE_DESKTOP, on);
-                // 켜면 AI 조회 스레드가 Desktop 슬롯을 바로 조회하도록 깨운다.
+                self.shared.claude_desktop.store(on, Ordering::Relaxed);
+                // AI 조회 스레드가 Desktop 슬롯을 바로 다시 조회하도록 깨운다.
                 self.shared.ai.wake();
             }
             Action::Sleep(i) => self.set_sleep(i),
