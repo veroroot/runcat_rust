@@ -3,10 +3,11 @@
 //! 컨트롤의 동작(action)은 메뉴 항목과 같은 컨트롤러 메서드를 쓴다. 값이 바뀌면
 //! 컨트롤러가 `sync` 를 불러 창과 메뉴를 같은 상태로 맞춘다.
 
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, Sel};
 use objc2::sel;
 
 use crate::appkit::{self, top_rect, Id, Rect};
+use crate::state::TaskStatus;
 
 /// 창에 보여 줄 현재 설정 값
 pub struct Values {
@@ -55,6 +56,8 @@ pub struct SettingsWindow {
     sys_alerts: Id,
     claude_desktop: Id,
     update_check: Id,
+    update_status: Id,
+    notify_status: Id,
 }
 
 const W: f64 = 460.0;
@@ -89,8 +92,12 @@ impl SettingsWindow {
 
         let mut l = Layout { items: Vec::new(), top: 18.0 };
         let header = |l: &mut Layout, text: &str| {
-            l.put(appkit::new_label(text, &header_font, &normal, appkit::ALIGN_LEFT, zero), LEFT, W - LEFT * 2.0, 18.0);
+            l.put(appkit::new_label(text, &header_font, &normal, appkit::ALIGN_LEFT, zero), LEFT, 200.0, 18.0);
             l.advance(26.0);
+        };
+        // 같은 줄 오른쪽 끝에 두는 버튼 (창 높이가 늘지 않게). 자리는 다음 advance 전의 줄.
+        let right_button = |l: &mut Layout, text: &str, action: Sel, w: f64, dy: f64| {
+            l.items.push((appkit::new_button(text, target, action, zero), W - LEFT + 6.0 - w, l.top + dy, w, 28.0));
         };
         let help = |l: &mut Layout, text: &str| {
             l.put(appkit::new_label(text, &help_font, &secondary, appkit::ALIGN_LEFT, zero), INDENT, W - INDENT - LEFT, 15.0);
@@ -111,12 +118,15 @@ impl SettingsWindow {
         );
         l.advance(24.0);
         let update_check = l.put(
-            appkit::new_checkbox(crate::i18n::t("새 버전 확인 (하루 1번, GitHub 릴리스)", "Check for updates (daily, GitHub releases)"), target, sel!(toggleUpdateCheck:), 0, zero),
+            appkit::new_checkbox(crate::i18n::t("새 버전 확인 (하루 1번, GitHub 릴리스)", "Check for updates daily (GitHub)"), target, sel!(toggleUpdateCheck:), 0, zero),
             INDENT,
-            360.0,
+            290.0,
             20.0,
         );
-        l.advance(30.0);
+        right_button(&mut l, crate::i18n::t("지금 확인", "Check Now"), sel!(checkUpdateNow:), 100.0, -4.0);
+        l.advance(24.0);
+        let update_status = l.put(appkit::new_label("", &help_font, &secondary, appkit::ALIGN_LEFT, zero), INDENT, W - INDENT - LEFT, 15.0);
+        l.advance(22.0);
         l.put(appkit::new_label("언어 / Language", &label_font, &normal, appkit::ALIGN_LEFT, zero), INDENT, LABEL_W, 20.0);
         let language = l.put(
             appkit::new_popup(&LANGUAGES.map(|x| x.1), target, sel!(settingsLanguage:), zero),
@@ -127,6 +137,7 @@ impl SettingsWindow {
         l.advance(36.0);
 
         // 러너
+        right_button(&mut l, crate::i18n::t("사용자 이미지 폴더 열기…", "Open Custom Images Folder…"), sel!(openRunnerFolder:), 200.0, -5.0);
         header(&mut l, crate::i18n::t("러너", "Runner"));
         l.put(appkit::new_label(crate::i18n::t("모양", "Shape"), &label_font, &normal, appkit::ALIGN_LEFT, zero), INDENT, LABEL_W, 20.0);
         let runner = l.put(appkit::new_popup(&c.runners, target, sel!(settingsRunner:), zero), INDENT + LABEL_W, 180.0, 26.0);
@@ -142,8 +153,7 @@ impl SettingsWindow {
         );
         l.advance(24.0);
         help(&mut l, crate::i18n::t("빨강: AI 한도 95% · CPU 100°C 이상 · 배터리 10% 이하 / 주황: 80% · 90°C · 20%", "Red: AI limit 95% · CPU 100°C+ · battery 10% or less / Orange: 80% · 90°C · 20%"));
-        l.put(appkit::new_button(crate::i18n::t("사용자 이미지 폴더 열기…", "Open Custom Images Folder…"), target, sel!(openRunnerFolder:), zero), INDENT - 6.0, 200.0, 28.0);
-        l.advance(42.0);
+        l.advance(12.0);
 
         // 메뉴 막대 표시 (2열)
         header(&mut l, crate::i18n::t("메뉴 막대 표시", "Menu Bar Display"));
@@ -160,6 +170,7 @@ impl SettingsWindow {
         l.advance(10.0);
 
         // 알림
+        right_button(&mut l, crate::i18n::t("테스트 알림 보내기", "Send Test Notification"), sel!(sendTestAlert:), 180.0, -5.0);
         header(&mut l, crate::i18n::t("알림", "Notifications"));
         let ai_alerts = l.put(
             appkit::new_checkbox(crate::i18n::t("AI 사용량 경고 (한도 사용률이 기준 이상일 때)", "AI usage alerts (when a limit reaches the threshold)"), target, sel!(toggleAiAlerts:), 0, zero),
@@ -176,7 +187,9 @@ impl SettingsWindow {
         l.advance(4.0);
         let sys_alerts =
             l.put(appkit::new_checkbox(&c.sys_alert_title, target, sel!(toggleSystemAlerts:), 0, zero), INDENT, 380.0, 20.0);
-        l.advance(36.0);
+        l.advance(23.0);
+        let notify_status = l.put(appkit::new_label("", &help_font, &secondary, appkit::ALIGN_LEFT, zero), INDENT, W - INDENT - LEFT, 15.0);
+        l.advance(28.0);
 
         // Claude Desktop (기본 꺼짐)
         header(&mut l, "Claude Desktop");
@@ -217,12 +230,26 @@ impl SettingsWindow {
             appkit::add_subview(&content, view);
         }
 
-        Self { window, language, login, hotkey, dashboard, runner, speed, status_color, bars, ai_alerts, preset, sys_alerts, claude_desktop, update_check }
+        Self { window, language, login, hotkey, dashboard, runner, speed, status_color, bars, ai_alerts, preset, sys_alerts, claude_desktop, update_check, update_status, notify_status }
     }
 
     pub fn show(&self) {
         let app = appkit::shared_app();
         appkit::show_window(&app, &self.window);
+    }
+
+    pub fn is_visible(&self) -> bool {
+        appkit::window_visible(&self.window)
+    }
+
+    /// 업데이트 확인 · 알림 전송 결과 문구. 실패는 주황으로 보여 준다.
+    pub fn show_status(&self, update: &TaskStatus, notify: &TaskStatus) {
+        for (label, status) in [(&self.update_status, update), (&self.notify_status, notify)] {
+            let (text, failed) = status.text();
+            appkit::set_label_text(label, text);
+            let color = if failed { appkit::system_orange() } else { appkit::secondary_label_color() };
+            appkit::set_label_color(label, &color);
+        }
     }
 
     /// 컨트롤을 현재 설정 값에 맞춘다.

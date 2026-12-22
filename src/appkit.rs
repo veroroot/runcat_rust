@@ -899,6 +899,10 @@ pub fn show_window(app: &AnyObject, window: &AnyObject) {
     }
 }
 
+pub fn window_visible(window: &AnyObject) -> bool {
+    unsafe { msg_send![window, isVisible] }
+}
+
 /// 일반 누름 버튼
 pub fn new_button(title: &str, target: &AnyObject, action: Sel, frame: Rect) -> Id {
     unsafe {

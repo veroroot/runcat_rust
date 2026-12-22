@@ -175,10 +175,36 @@ pub struct State {
     pub ai: [AiStatus; 4],
     /// GitHub 에 지금보다 새 버전이 있으면 "0.3.8" 형태 (`ai::update`)
     pub update: Option<String>,
+    /// 마지막 새 버전 확인 결과 (설정 창에 표시)
+    pub update_status: TaskStatus,
+    /// 마지막 테스트 알림 · 새 버전 알림의 전송 결과 (설정 창에 표시)
+    pub notify_status: TaskStatus,
 
     pub menu_open: bool,
     pub menu_just_opened: bool,
     pub needs_update: bool,
+}
+
+/// 설정 창에서 누른 작업(업데이트 확인 · 테스트 알림)의 진행 상태와 보여 줄 문구.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub enum TaskStatus {
+    #[default]
+    Idle,
+    Pending,
+    Done(String),
+    Failed(String),
+}
+
+impl TaskStatus {
+    /// (문구, 실패인지). 보여 줄 것이 없으면 빈 문자열.
+    pub fn text(&self) -> (&str, bool) {
+        match self {
+            Self::Idle => ("", false),
+            Self::Pending => (crate::i18n::t("진행 중…", "Working…"), false),
+            Self::Done(s) => (s.as_str(), false),
+            Self::Failed(s) => (s.as_str(), true),
+        }
+    }
 }
 
 /// threading.Event 와 같은 깨우기 신호.
@@ -229,6 +255,8 @@ pub struct Shared {
     pub claude_desktop: AtomicBool,
     /// 설정: 새 버전 확인 (하루 1번, 기본 켜짐)
     pub update_check: AtomicBool,
+    /// 설정 창의 "지금 확인" 을 누름 (AI 스레드가 읽고 지운다)
+    pub update_now: AtomicBool,
 }
 
 impl Shared {

@@ -433,6 +433,8 @@ pub struct Ivars {
     anim_interval: Cell<f64>,
     anim_timer: RefCell<Option<Id>>,
     refresh_timer: RefCell<Option<Id>>,
+    /// 설정 창이 열려 있는 동안 결과 문구를 갱신하는 타이머
+    settings_timer: RefCell<Option<Id>>,
     login_item: Id,
     /// 마지막 등록/해제 시도가 실패했으면 안내 문구
     login_item_error: Cell<Option<&'static str>>,
@@ -521,6 +523,27 @@ define_class!(
         #[unsafe(method(toggleClaudeDesktop:))]
         fn on_toggle_claude_desktop(&self, _sender: &AnyObject) {
             guard(|| self.toggle_claude_desktop());
+        }
+
+        #[unsafe(method(checkUpdateNow:))]
+        fn on_check_update_now(&self, _sender: &AnyObject) {
+            guard(|| {
+                ai::update::check_now(self.shared());
+                self.refresh_settings_status();
+            });
+        }
+
+        #[unsafe(method(sendTestAlert:))]
+        fn on_send_test_alert(&self, _sender: &AnyObject) {
+            guard(|| {
+                notify::send_test(&self.ivars().shared);
+                self.refresh_settings_status();
+            });
+        }
+
+        #[unsafe(method(refreshSettingsStatus:))]
+        fn on_refresh_settings_status(&self, _timer: &AnyObject) {
+            guard(|| self.refresh_settings_status());
         }
 
         #[unsafe(method(toggleUpdateCheck:))]
@@ -681,6 +704,7 @@ impl Controller {
             anim_interval: Cell::new(0.5),
             anim_timer: RefCell::new(None),
             refresh_timer: RefCell::new(None),
+            settings_timer: RefCell::new(None),
             login_item: appkit::new_info_item(),
             login_item_error: Cell::new(None),
             ai_alerts_item: appkit::new_info_item(),
@@ -1112,6 +1136,31 @@ impl Controller {
         self.sync_settings();
         if let Some(w) = iv.settings_window.borrow().as_ref() {
             w.show();
+        }
+        self.refresh_settings_status();
+        if iv.settings_timer.borrow().is_none() {
+            let t = appkit::add_timer(1.0, self.target(), sel!(refreshSettingsStatus:), true, appkit::COMMON_MODES);
+            *iv.settings_timer.borrow_mut() = Some(t);
+        }
+    }
+
+    /// 업데이트 확인 · 알림 전송 결과를 설정 창에 보여 준다. 창이 닫혔으면 타이머를 멈춘다.
+    fn refresh_settings_status(&self) {
+        let iv = self.ivars();
+        let window = iv.settings_window.borrow();
+        match window.as_ref().filter(|w| w.is_visible()) {
+            Some(w) => {
+                let (update, notify) = {
+                    let s = self.shared().lock();
+                    (s.update_status.clone(), s.notify_status.clone())
+                };
+                w.show_status(&update, &notify);
+            }
+            None => {
+                if let Some(t) = iv.settings_timer.borrow_mut().take() {
+                    appkit::invalidate_timer(&t);
+                }
+            }
         }
     }
 

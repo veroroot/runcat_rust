@@ -1,7 +1,7 @@
 //! macOS 알림 전달: RunCat.app 으로 실행하면 UserNotifications, 그 외(cargo run)에는 osascript.
 
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{mpsc, OnceLock};
 use std::time::Duration;
 
 use block2::{Block, RcBlock};
@@ -94,13 +94,82 @@ pub fn init(running_from_bundle: bool) {
 /// 알림 보내기 (어느 스레드에서나 호출 가능).
 pub fn send(alert: &Alert) {
     if *USE_USER_NOTIFICATIONS.get().unwrap_or(&false) {
-        autoreleasepool(|_| unsafe { send_user_notification(alert) });
+        autoreleasepool(|_| unsafe { send_user_notification(alert, None) });
     } else {
         send_osascript(alert);
     }
 }
 
-unsafe fn send_user_notification(alert: &Alert) {
+/// macOS 의 응답을 기다리는 시간
+const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 알림을 보내고 macOS 가 받아들였는지 확인한다. 실패하면 보여 줄 이유를 돌려준다.
+/// 최대 10초 기다리므로 메인 스레드에서 부르지 않는다.
+pub fn send_checked(alert: &Alert) -> Result<(), String> {
+    if !*USE_USER_NOTIFICATIONS.get().unwrap_or(&false) {
+        return if send_osascript(alert) {
+            Ok(())
+        } else {
+            Err(crate::i18n::t("알림을 보내지 못했습니다 (osascript)", "Could not send the notification (osascript)").into())
+        };
+    }
+    let no_reply = || crate::i18n::t("macOS 가 알림 요청에 응답하지 않습니다", "macOS did not answer the notification request").to_string();
+    autoreleasepool(|_| {
+        match authorization_status().ok_or_else(no_reply)? {
+            // UNAuthorizationStatusNotDetermined
+            0 => {
+                return Err(crate::i18n::t(
+                    "아직 알림을 허용하지 않았습니다 (시스템 설정 → 알림 → RunCat)",
+                    "Not allowed yet (System Settings → Notifications → RunCat)",
+                )
+                .into())
+            }
+            // UNAuthorizationStatusDenied
+            1 => {
+                return Err(crate::i18n::t(
+                    "알림이 꺼져 있습니다 (시스템 설정 → 알림 → RunCat)",
+                    "Notifications are off (System Settings → Notifications → RunCat)",
+                )
+                .into())
+            }
+            _ => {}
+        }
+        let (tx, rx) = mpsc::channel::<Option<String>>();
+        let done = RcBlock::new(move |error: *mut AnyObject| {
+            // SAFETY: macOS 가 준 NSError (없으면 null)
+            let message = unsafe { error.as_ref() }.map(|e| {
+                let text: Retained<NSString> = unsafe { msg_send![e, localizedDescription] };
+                text.to_string()
+            });
+            let _ = tx.send(message);
+        });
+        unsafe { send_user_notification(alert, Some(&*done)) };
+        match rx.recv_timeout(REPLY_TIMEOUT) {
+            Ok(None) => Ok(()),
+            Ok(Some(e)) => Err(crate::tr!("알림을 보내지 못했습니다: {e}", "Could not send the notification: {e}")),
+            Err(_) => Err(no_reply()),
+        }
+    })
+}
+
+/// 알림 허용 상태 (UNAuthorizationStatus). 응답이 없으면 None.
+fn authorization_status() -> Option<isize> {
+    let (tx, rx) = mpsc::channel::<isize>();
+    let handler = RcBlock::new(move |settings: *mut AnyObject| {
+        // SAFETY: macOS 가 준 UNNotificationSettings
+        if let Some(s) = unsafe { settings.as_ref() } {
+            let status: isize = unsafe { msg_send![s, authorizationStatus] };
+            let _ = tx.send(status);
+        }
+    });
+    unsafe {
+        let center: Id = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
+        let _: () = msg_send![&*center, getNotificationSettingsWithCompletionHandler: &*handler];
+    }
+    rx.recv_timeout(REPLY_TIMEOUT).ok()
+}
+
+unsafe fn send_user_notification(alert: &Alert, done: Option<&Block<dyn Fn(*mut AnyObject)>>) {
     let center: Id = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
     let alloc: Allocated<AnyObject> = msg_send![class!(UNMutableNotificationContent), alloc];
     let content: Id = msg_send![alloc, init];
@@ -125,7 +194,6 @@ unsafe fn send_user_notification(alert: &Alert) {
         content: &*content,
         trigger: None::<&AnyObject>
     ];
-    let done: Option<&block2::Block<dyn Fn(*mut AnyObject)>> = None;
     let _: () = msg_send![&*center, addNotificationRequest: &*request, withCompletionHandler: done];
 }
 
@@ -134,13 +202,14 @@ fn applescript_quote(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-fn send_osascript(alert: &Alert) {
+fn send_osascript(alert: &Alert) -> bool {
     let script = format!(
         "display notification {} with title \"RunCat\" subtitle {}",
         applescript_quote(&alert.body),
         applescript_quote(&alert.title)
     );
-    let _ = crate::ai::run_command(Command::new("/usr/bin/osascript").args(["-e", &script]), Duration::from_secs(5));
+    crate::ai::run_command(Command::new("/usr/bin/osascript").args(["-e", &script]), Duration::from_secs(5))
+        .is_some_and(|o| o.status.success())
 }
 
 
