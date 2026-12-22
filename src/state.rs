@@ -173,6 +173,8 @@ pub struct State {
     pub history: History,
     /// AI 서비스 사용량 (`ai::PROVIDERS` 순서)
     pub ai: [AiStatus; 4],
+    /// GitHub 에 지금보다 새 버전이 있으면 "0.3.8" 형태 (`ai::update`)
+    pub update: Option<String>,
 
     pub menu_open: bool,
     pub menu_just_opened: bool,
@@ -225,6 +227,8 @@ pub struct Shared {
     pub sys_alerts: AtomicBool,
     /// 설정: Claude Desktop 로그인으로도 사용량 조회 (기본 꺼짐)
     pub claude_desktop: AtomicBool,
+    /// 설정: 새 버전 확인 (하루 1번, 기본 켜짐)
+    pub update_check: AtomicBool,
 }
 
 impl Shared {

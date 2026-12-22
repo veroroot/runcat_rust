@@ -14,8 +14,7 @@ pub const KEY_SPEED_SOURCE: &str = "speedSource";
 pub const KEY_HOTKEY: &str = "globalHotkey";
 pub const KEY_DASHBOARD: &str = "dashboard";
 
-/// 이 프로젝트와, 아이디어 · 원본을 제공한 stchun 님의 Python 버전 (설정 창 아래쪽에 표시)
-#[cfg(windows)]
+/// 이 프로젝트와, 아이디어 · 원본을 제공한 stchun 님의 Python 버전 (설정 창 아래쪽 · 새 버전 확인)
 pub const APP_REPO_URL: &str = "https://github.com/veroroot/runcat_rust";
 pub const ORIGINAL_REPO_URL: &str = "https://github.com/stchun/runcat_python";
 pub const ORIGINAL_CREDIT_KO: &str = "아이디어 · 원본: stchun / runcat_python";
@@ -62,6 +61,8 @@ The same threshold is not repeated for the same limit; alerts start over after t
 pub const KEY_SYS_ALERTS: &str = "systemAlerts";
 /// Claude Desktop 로그인으로도 사용량 조회 (기본 꺼짐)
 pub const KEY_CLAUDE_DESKTOP: &str = "claudeDesktopUsage";
+/// 새 버전 확인 (하루 1번, 기본 켜짐)
+pub const KEY_UPDATE_CHECK: &str = "updateCheck";
 #[cfg_attr(windows, allow(dead_code))]
 pub const CLAUDE_DESKTOP_HELP_KO: &str = "Claude Code 와 다른 계정을 Desktop 에서 쓸 때, Desktop 의 로그인 정보를 읽어 사용량을 따로 보여 줍니다.\n\
 읽기만 하며 갱신하지 않습니다. Claude Code 와 같은 계정이면 Claude 줄만 보입니다.\n\

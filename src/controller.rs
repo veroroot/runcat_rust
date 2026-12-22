@@ -112,6 +112,7 @@ pub fn load_alert_settings(shared: &Shared) {
     shared.alert_preset.store(preset.min(notify::ALERT_PRESETS.len() - 1), Ordering::Relaxed);
     shared.sys_alerts.store(appkit::defaults_bool(KEY_SYS_ALERTS, true), Ordering::Relaxed);
     shared.claude_desktop.store(appkit::defaults_bool(KEY_CLAUDE_DESKTOP, false), Ordering::Relaxed);
+    shared.update_check.store(appkit::defaults_bool(KEY_UPDATE_CHECK, true), Ordering::Relaxed);
 }
 
 /// AI 서비스 표식 아이콘 (16pt)
@@ -442,6 +443,10 @@ pub struct Ivars {
     sys_alerts_item: Id,
     /// Claude Desktop 사용량도 표시 (기본 꺼짐)
     claude_desktop_item: Id,
+    /// 새 버전 확인 켜기/끄기 (빠른 설정)
+    update_check_item: Id,
+    /// "새 버전 — 다운로드…" (새 버전이 있을 때만 보임)
+    update_item: Id,
     /// 러너 모양: [기본 고양이, 사용자 이미지]
     /// 러너 메뉴 항목 (RUNNER_MENU 순서)
     runner_items: Vec<Id>,
@@ -516,6 +521,16 @@ define_class!(
         #[unsafe(method(toggleClaudeDesktop:))]
         fn on_toggle_claude_desktop(&self, _sender: &AnyObject) {
             guard(|| self.toggle_claude_desktop());
+        }
+
+        #[unsafe(method(toggleUpdateCheck:))]
+        fn on_toggle_update_check(&self, _sender: &AnyObject) {
+            guard(|| self.toggle_update_check());
+        }
+
+        #[unsafe(method(openUpdate:))]
+        fn on_open_update(&self, _sender: &AnyObject) {
+            guard(|| self.open_update());
         }
 
         #[unsafe(method(selectRunner:))]
@@ -672,6 +687,8 @@ impl Controller {
             preset_items: notify::ALERT_PRESETS.iter().map(|_| appkit::new_info_item()).collect(),
             sys_alerts_item: appkit::new_info_item(),
             claude_desktop_item: appkit::new_info_item(),
+            update_check_item: appkit::new_info_item(),
+            update_item: appkit::new_info_item(),
             runner_items: RUNNER_MENU.iter().map(|_| appkit::new_info_item()).collect(),
             status_color_item: appkit::new_info_item(),
             speed_items: SPEED_SOURCES.iter().map(|_| appkit::new_info_item()).collect(),
@@ -832,9 +849,16 @@ impl Controller {
         appkit::set_item_image(&iv.hotkey_item, appkit::symbol("keyboard").as_deref());
         action(&iv.dashboard_item, crate::i18n::t("대시보드 카드로 보기", "Show Dashboard Card"), sel!(toggleDashboard:), 0);
         appkit::set_item_image(&iv.dashboard_item, appkit::symbol("rectangle.grid.1x2").as_deref());
+        action(&iv.update_check_item, crate::i18n::t("새 버전 확인 (하루 1번)", "Check for updates (daily)"), sel!(toggleUpdateCheck:), 0);
+        appkit::set_item_image(&iv.update_check_item, appkit::symbol("arrow.down.circle").as_deref());
+        appkit::set_tooltip(&iv.update_check_item, crate::i18n::t("GitHub 릴리스를 하루 한 번 확인해, 새 버전이 있으면 메뉴와 알림으로 알려 줍니다.\n다운로드 · 설치는 직접 합니다.", "Checks GitHub releases once a day and tells you in the menu and a notification.\nYou download and install it yourself."));
+        // 새 버전 항목 (있을 때만 보임)
+        action(&iv.update_item, "", sel!(openUpdate:), 0);
+        appkit::set_item_image(&iv.update_item, appkit::symbol("arrow.down.circle.fill").as_deref());
+        appkit::set_hidden(&iv.update_item, true);
         let open_settings = appkit::new_action_item(crate::i18n::t("설정 창 열기…", "Open Settings Window…"), sel!(openSettings:), ",", self.target());
         appkit::set_item_image(&open_settings, appkit::symbol("slider.horizontal.3").as_deref());
-        for item in [&alerts_parent, &iv.claude_desktop_item, &bar_parent, &runner_parent, &iv.dashboard_item, &iv.hotkey_item, &iv.login_item] {
+        for item in [&alerts_parent, &iv.claude_desktop_item, &bar_parent, &runner_parent, &iv.dashboard_item, &iv.hotkey_item, &iv.login_item, &iv.update_check_item] {
             appkit::menu_add(&submenu, item);
         }
         appkit::menu_add(&submenu, &appkit::separator());
@@ -883,7 +907,7 @@ impl Controller {
         appkit::set_item_image(&settings_window_item, appkit::symbol("gearshape.2").as_deref());
         iv.items.build_menu(
             &iv.menu,
-            &[&iv.sleep_parent, &copy_item, &settings, &settings_window_item],
+            &[&iv.update_item, &iv.sleep_parent, &copy_item, &settings, &settings_window_item],
             &quit,
         );
         self.apply_dashboard();
@@ -897,6 +921,7 @@ impl Controller {
         appkit::set_checked(&iv.ai_alerts_item, self.shared().ai_alerts.load(Ordering::Relaxed));
         appkit::set_checked(&iv.sys_alerts_item, self.shared().sys_alerts.load(Ordering::Relaxed));
         appkit::set_checked(&iv.claude_desktop_item, self.shared().claude_desktop.load(Ordering::Relaxed));
+        appkit::set_checked(&iv.update_check_item, self.shared().update_check.load(Ordering::Relaxed));
         self.refresh_alert_items();
         notify::init(appkit::running_from_app_bundle());
         appkit::status_item_set_autosave_name(&iv.status_item, "RunCatRunner");
@@ -1021,6 +1046,22 @@ impl Controller {
         self.sync_settings();
     }
 
+    fn toggle_update_check(&self) {
+        let on = !self.shared().update_check.load(Ordering::Relaxed);
+        appkit::defaults_set_bool(KEY_UPDATE_CHECK, on);
+        self.shared().update_check.store(on, Ordering::Relaxed);
+        self.shared().ai.wake();
+        appkit::set_checked(&self.ivars().update_check_item, on);
+        self.sync_settings();
+    }
+
+    fn open_update(&self) {
+        let version = self.shared().lock().update.clone();
+        if let Some(v) = version {
+            appkit::open_url(&ai::update::release_url(&v));
+        }
+    }
+
     /// 러너 모양 선택. 사용자 이미지를 읽지 못하면 고양이로 돌아간다.
     /// `interactive`: 메뉴에서 고른 경우 — 실패 이유를 대화상자로 알려 주고 선택을 저장한다.
     fn select_runner(&self, kind: usize, interactive: bool) {
@@ -1099,6 +1140,7 @@ impl Controller {
             preset_index: self.shared().alert_preset.load(Ordering::Relaxed),
             sys_alerts_on: self.shared().sys_alerts.load(Ordering::Relaxed),
             claude_desktop_on: self.shared().claude_desktop.load(Ordering::Relaxed),
+            update_check_on: self.shared().update_check.load(Ordering::Relaxed),
             language_index: {
                 let saved = appkit::defaults_string(crate::i18n::KEY_LANGUAGE);
                 crate::settings::LANGUAGES.iter().position(|l| l.0 == saved.as_deref()).unwrap_or(0)
@@ -1597,6 +1639,13 @@ impl Controller {
     fn update_menu(&self, s: &State) {
         let iv = self.ivars();
         let (it, st) = (&iv.items, &iv.styles);
+        match &s.update {
+            Some(v) => {
+                appkit::set_title(&iv.update_item, &crate::tr!("새 버전 v{v} — 다운로드…", "New version v{v} — Download…"));
+                appkit::set_hidden(&iv.update_item, false);
+            }
+            None => appkit::set_hidden(&iv.update_item, true),
+        }
         let n = |t: String| (t, Tone::Normal);
         // 대시보드 모드에서는 숨겨진 클래식 시스템 행을 갱신하지 않는다.
         let classic = !self.dashboard_on();
