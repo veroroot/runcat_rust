@@ -154,7 +154,7 @@ pub fn run(shared: Arc<Shared>) {
         Box::new(claude::Claude::new()),
         Box::new(codex::Codex),
         Box::new(cursor::Cursor),
-        Box::new(claude_desktop::ClaudeDesktop::new()),
+        Box::new(claude_desktop::ClaudeDesktop::new(&shared)),
     ];
     let mut slots: Vec<Slot> = providers
         .into_iter()

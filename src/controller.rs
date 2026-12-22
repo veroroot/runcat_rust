@@ -111,6 +111,7 @@ pub fn load_alert_settings(shared: &Shared) {
     let preset = usize::try_from(appkit::defaults_int(KEY_ALERT_PRESET)).unwrap_or(0);
     shared.alert_preset.store(preset.min(notify::ALERT_PRESETS.len() - 1), Ordering::Relaxed);
     shared.sys_alerts.store(appkit::defaults_bool(KEY_SYS_ALERTS, true), Ordering::Relaxed);
+    shared.claude_desktop.store(appkit::defaults_bool(KEY_CLAUDE_DESKTOP, false), Ordering::Relaxed);
 }
 
 /// AI 서비스 표식 아이콘 (16pt)
@@ -439,6 +440,8 @@ pub struct Ivars {
     /// 경고 기준 선택 항목들 (ALERT_PRESETS 순서)
     preset_items: Vec<Id>,
     sys_alerts_item: Id,
+    /// Claude Desktop 사용량도 표시 (기본 꺼짐)
+    claude_desktop_item: Id,
     /// 러너 모양: [기본 고양이, 사용자 이미지]
     /// 러너 메뉴 항목 (RUNNER_MENU 순서)
     runner_items: Vec<Id>,
@@ -508,6 +511,11 @@ define_class!(
         #[unsafe(method(toggleSystemAlerts:))]
         fn on_toggle_system_alerts(&self, _sender: &AnyObject) {
             guard(|| self.toggle_system_alerts());
+        }
+
+        #[unsafe(method(toggleClaudeDesktop:))]
+        fn on_toggle_claude_desktop(&self, _sender: &AnyObject) {
+            guard(|| self.toggle_claude_desktop());
         }
 
         #[unsafe(method(selectRunner:))]
@@ -663,6 +671,7 @@ impl Controller {
             ai_alerts_item: appkit::new_info_item(),
             preset_items: notify::ALERT_PRESETS.iter().map(|_| appkit::new_info_item()).collect(),
             sys_alerts_item: appkit::new_info_item(),
+            claude_desktop_item: appkit::new_info_item(),
             runner_items: RUNNER_MENU.iter().map(|_| appkit::new_info_item()).collect(),
             status_color_item: appkit::new_info_item(),
             speed_items: SPEED_SOURCES.iter().map(|_| appkit::new_info_item()).collect(),
@@ -755,6 +764,11 @@ impl Controller {
         );
         appkit::menu_add(&alerts_menu, &iv.sys_alerts_item);
 
+        // Claude Desktop 사용량 (기본 꺼짐)
+        action(&iv.claude_desktop_item, crate::i18n::t("Claude Desktop 사용량도 표시", "Also show Claude Desktop usage"), sel!(toggleClaudeDesktop:), 0);
+        appkit::set_item_image(&iv.claude_desktop_item, ai_logo("Claude Desktop").as_deref());
+        appkit::set_tooltip(&iv.claude_desktop_item, pick(CLAUDE_DESKTOP_HELP_KO, CLAUDE_DESKTOP_HELP_EN));
+
         // 러너 모양 하위 메뉴
         let (runner_parent, runner_menu) = sub(crate::i18n::t("러너 모양", "Runner"), "hare");
         for (item, (kind, ko, en)) in iv.runner_items.iter().zip(RUNNER_MENU) {
@@ -820,7 +834,7 @@ impl Controller {
         appkit::set_item_image(&iv.dashboard_item, appkit::symbol("rectangle.grid.1x2").as_deref());
         let open_settings = appkit::new_action_item(crate::i18n::t("설정 창 열기…", "Open Settings Window…"), sel!(openSettings:), ",", self.target());
         appkit::set_item_image(&open_settings, appkit::symbol("slider.horizontal.3").as_deref());
-        for item in [&alerts_parent, &bar_parent, &runner_parent, &iv.dashboard_item, &iv.hotkey_item, &iv.login_item] {
+        for item in [&alerts_parent, &iv.claude_desktop_item, &bar_parent, &runner_parent, &iv.dashboard_item, &iv.hotkey_item, &iv.login_item] {
             appkit::menu_add(&submenu, item);
         }
         appkit::menu_add(&submenu, &appkit::separator());
@@ -882,6 +896,7 @@ impl Controller {
         // (알림 설정은 main 에서 load_alert_settings 로 이미 읽어 둠)
         appkit::set_checked(&iv.ai_alerts_item, self.shared().ai_alerts.load(Ordering::Relaxed));
         appkit::set_checked(&iv.sys_alerts_item, self.shared().sys_alerts.load(Ordering::Relaxed));
+        appkit::set_checked(&iv.claude_desktop_item, self.shared().claude_desktop.load(Ordering::Relaxed));
         self.refresh_alert_items();
         notify::init(appkit::running_from_app_bundle());
         appkit::status_item_set_autosave_name(&iv.status_item, "RunCatRunner");
@@ -996,6 +1011,16 @@ impl Controller {
         self.sync_settings();
     }
 
+    /// 설정을 먼저 저장하고 공유 플래그를 바꾼 뒤 조회 스레드를 깨운다 (켜고 끄기 모두 바로 반영).
+    fn toggle_claude_desktop(&self) {
+        let on = !self.shared().claude_desktop.load(Ordering::Relaxed);
+        appkit::defaults_set_bool(KEY_CLAUDE_DESKTOP, on);
+        self.shared().claude_desktop.store(on, Ordering::Relaxed);
+        self.shared().ai.wake();
+        appkit::set_checked(&self.ivars().claude_desktop_item, on);
+        self.sync_settings();
+    }
+
     /// 러너 모양 선택. 사용자 이미지를 읽지 못하면 고양이로 돌아간다.
     /// `interactive`: 메뉴에서 고른 경우 — 실패 이유를 대화상자로 알려 주고 선택을 저장한다.
     fn select_runner(&self, kind: usize, interactive: bool) {
@@ -1073,6 +1098,7 @@ impl Controller {
             ai_alerts_on: self.shared().ai_alerts.load(Ordering::Relaxed),
             preset_index: self.shared().alert_preset.load(Ordering::Relaxed),
             sys_alerts_on: self.shared().sys_alerts.load(Ordering::Relaxed),
+            claude_desktop_on: self.shared().claude_desktop.load(Ordering::Relaxed),
             language_index: {
                 let saved = appkit::defaults_string(crate::i18n::KEY_LANGUAGE);
                 crate::settings::LANGUAGES.iter().position(|l| l.0 == saved.as_deref()).unwrap_or(0)

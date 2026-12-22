@@ -1,28 +1,34 @@
-//! Claude **Desktop** 앱의 로그인으로 사용량을 조회한다 (Windows 전용, 설정에서 켜야 동작).
+//! Claude **Desktop** 앱의 로그인으로 사용량을 조회한다 (Windows · macOS, 설정에서 켜야 동작).
 //!
 //! Claude Code 와 다른 계정을 Desktop 에서 쓰는 경우를 위해, Desktop 이 저장해 둔 OAuth
 //! 접근 토큰을 **읽기만** 해서 Claude Code 와 같은 사용량 엔드포인트를 호출한다. 갱신하지 않는다.
 //!
-//! 저장 위치 (Microsoft Store 설치판): `%LOCALAPPDATA%\Claude-Data\<설치별 접미사>\`
-//!   - `config.json` 의 `oauth:tokenCacheV2` / `oauth:tokenCache` 값은 "v10" AES-256-GCM blob,
-//!     풀면 `{ "acct:<계정>|...:<scopes>": { token, expiresAt(ms), subscriptionType, ... }, ... }`.
-//!   - AES 키는 `Local State` 의 `os_crypt.encrypted_key` (DPAPI 로 싸여 있음).
+//! `config.json` 의 `oauth:tokenCacheV2` / `oauth:tokenCache` 값은 "v10" 으로 시작하는 암호문,
+//! 풀면 `{ "acct:<계정>|...:<scopes>": { token, expiresAt(ms), subscriptionType, ... }, ... }`.
+//! - Windows (Microsoft Store 설치판): `%LOCALAPPDATA%\Claude-Data\<설치별 접미사>\`
+//!   AES-256-GCM. 키는 `Local State` 의 `os_crypt.encrypted_key` (DPAPI 로 싸여 있음).
+//! - macOS: `~/Library/Application Support/Claude/`
+//!   AES-128-CBC. 키는 키체인 "Claude Safe Storage" 비밀값에서 만든다 (처음 한 번 허용을 묻는다).
 //!
 //! Claude Code 와 같은 조직(계정)이면 "Claude" 줄과 같은 값이므로 이 줄은 숨긴다.
 //! 공개 문서에 없는 형식이라 Desktop 업데이트로 바뀔 수 있다. 못 읽으면 이유를 표시하거나 숨긴다.
 
-use super::{FetchResult, Provider};
+use super::{FetchError, FetchResult, Provider};
 
 pub struct ClaudeDesktop {
-    #[cfg(windows)]
-    orgs: windows_impl::OrgCache,
+    orgs: common::OrgCache,
+    #[cfg(target_os = "macos")]
+    mac: mac_impl::Mac,
 }
 
 impl ClaudeDesktop {
-    pub fn new() -> Self {
+    pub fn new(shared: &std::sync::Arc<crate::state::Shared>) -> Self {
+        #[cfg(windows)]
+        let _ = shared;
         Self {
-            #[cfg(windows)]
             orgs: Default::default(),
+            #[cfg(target_os = "macos")]
+            mac: mac_impl::Mac::new(shared.clone()),
         }
     }
 }
@@ -30,19 +36,74 @@ impl ClaudeDesktop {
 impl Provider for ClaudeDesktop {
     fn fetch(&mut self) -> FetchResult {
         #[cfg(windows)]
-        {
-            windows_impl::fetch(&mut self.orgs)
-        }
-        #[cfg(not(windows))]
-        {
-            // macOS 는 저장 방식이 달라 아직 지원하지 않는다 → 메뉴에서 숨김.
-            Err(super::FetchError::NotConfigured)
-        }
+        let tokens = windows_impl::read_tokens()?;
+        #[cfg(target_os = "macos")]
+        let tokens = self.mac.read_tokens()?;
+        common::fetch_with(&mut self.orgs, tokens)
     }
 }
 
+/// 두 OS 공통: 토큰 고르기 → 같은 계정이면 숨김 → 사용량 조회.
+mod common {
+    use std::collections::HashMap;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    use super::parse::{pick_token, Token};
+    use super::super::claude::{self, Claude};
+    use super::super::time::now_unix;
+    use super::super::{FetchError, FetchResult};
+    use crate::state::ProviderUsage;
+
+    /// 토큰(해시) → 조직 UUID. 토큰이 갱신되면 새로 한 번 묻는다 (토큰 원문은 보관하지 않음).
+    #[derive(Default)]
+    pub struct OrgCache(HashMap<u64, String>);
+
+    impl OrgCache {
+        fn org(&mut self, token: &str) -> Option<String> {
+            let mut h = DefaultHasher::new();
+            token.hash(&mut h);
+            let key = h.finish();
+            if let Some(org) = self.0.get(&key) {
+                return Some(org.clone());
+            }
+            let org = claude::org_uuid(token)?;
+            if self.0.len() >= 8 {
+                self.0.clear();
+            }
+            self.0.insert(key, org.clone());
+            Some(org)
+        }
+
+        /// 두 토큰이 같은 조직인지. 확인하지 못하면 false (= 따로 표시).
+        fn same(&mut self, a: &str, b: &str) -> bool {
+            match (self.org(a), self.org(b)) {
+                (Some(x), Some(y)) => x == y,
+                _ => false,
+            }
+        }
+    }
+
+    pub fn fetch_with(orgs: &mut OrgCache, tokens: Vec<Token>) -> FetchResult {
+        let Some(tok) = pick_token(tokens, now_unix().saturating_mul(1000)) else {
+            return Err(FetchError::Expired(
+                crate::i18n::t("Claude Desktop 을 실행하면 갱신됩니다", "Open Claude Desktop to refresh").into(),
+            ));
+        };
+        // Claude Code 와 같은 조직이면 "Claude" 줄과 같은 값 → 중복 표시하지 않는다.
+        if claude::code_token().is_some_and(|code| orgs.same(&code, &tok.token)) {
+            return Err(FetchError::NotConfigured);
+        }
+        let v = claude::request_with_token(&tok.token)?;
+        Ok(ProviderUsage { plan: tok.plan, ..Claude::usage(&v) })
+    }
+}
+
+/// 로그인 정보를 찾았지만 풀지 못했을 때
+fn unreadable() -> FetchError {
+    FetchError::Transient(crate::i18n::t("Claude Desktop 로그인을 읽지 못했습니다", "Could not read the Claude Desktop login").into())
+}
+
 /// 복호화한 토큰 캐시 해석. OS 와 무관한 부분이라 테스트는 모든 OS 에서 돈다.
-#[cfg(any(windows, test))]
 mod parse {
     use serde_json::Value;
 
@@ -193,74 +254,39 @@ mod parse {
     }
 }
 
+/// config.json 의 토큰 캐시를 `decrypt` 로 풀어 토큰 후보를 모은다 (V2 우선, 없으면 V1).
+fn tokens_from_config(cfg_path: &std::path::Path, decrypt: impl Fn(&[u8]) -> Option<Vec<u8>>) -> Result<Vec<parse::Token>, FetchError> {
+    let text = std::fs::read_to_string(cfg_path).map_err(|_| unreadable())?;
+    let cfg: serde_json::Value = serde_json::from_str(&text).map_err(|_| unreadable())?;
+    for cache_key in ["oauth:tokenCacheV2", "oauth:tokenCache"] {
+        let Some(blob) = cfg.get(cache_key).and_then(parse::bytes_from_json) else { continue };
+        let Some(plain) = decrypt(&blob) else { continue };
+        let tokens = parse::tokens_from_cache(&plain);
+        if !tokens.is_empty() {
+            return Ok(tokens);
+        }
+    }
+    Err(unreadable())
+}
+
 #[cfg(windows)]
 mod windows_impl {
-    use std::collections::HashMap;
-    use std::hash::{DefaultHasher, Hash, Hasher};
     use std::path::{Path, PathBuf};
     use std::time::UNIX_EPOCH;
 
     use serde_json::Value;
 
-    use super::parse::{base64_decode, bytes_from_json, pick_token, tokens_from_cache, Token};
-    use super::super::claude::{self, Claude};
-    use super::super::time::now_unix;
-    use super::super::{FetchError, FetchResult};
-    use crate::state::ProviderUsage;
+    use super::parse::{base64_decode, Token};
+    use super::super::FetchError;
     use crate::win::dpapi;
 
-    /// 토큰(해시) → 조직 UUID. 토큰이 갱신되면 새로 한 번 묻는다 (토큰 원문은 보관하지 않음).
-    #[derive(Default)]
-    pub struct OrgCache(HashMap<u64, String>);
-
-    impl OrgCache {
-        fn org(&mut self, token: &str) -> Option<String> {
-            let mut h = DefaultHasher::new();
-            token.hash(&mut h);
-            let key = h.finish();
-            if let Some(org) = self.0.get(&key) {
-                return Some(org.clone());
-            }
-            let org = claude::org_uuid(token)?;
-            if self.0.len() >= 8 {
-                self.0.clear();
-            }
-            self.0.insert(key, org.clone());
-            Some(org)
-        }
-
-        /// 두 토큰이 같은 조직인지. 확인하지 못하면 false (= 따로 표시).
-        fn same(&mut self, a: &str, b: &str) -> bool {
-            match (self.org(a), self.org(b)) {
-                (Some(x), Some(y)) => x == y,
-                _ => false,
-            }
-        }
-    }
-
-    pub fn fetch(orgs: &mut OrgCache) -> FetchResult {
+    pub fn read_tokens() -> Result<Vec<Token>, FetchError> {
         if !crate::win::prefs::get_bool(crate::common::KEY_CLAUDE_DESKTOP, false) {
             return Err(FetchError::NotConfigured);
         }
         let dir = data_dir().ok_or(FetchError::NotConfigured)?;
-        let missing = || {
-            FetchError::Transient(
-                crate::i18n::t("Claude Desktop 로그인을 읽지 못했습니다", "Could not read the Claude Desktop login").into(),
-            )
-        };
-        let key = aes_key(&dir).ok_or_else(missing)?;
-        let tokens = read_tokens(&dir, &key).ok_or_else(missing)?;
-        let Some(tok) = pick_token(tokens, now_unix().saturating_mul(1000)) else {
-            return Err(FetchError::Expired(
-                crate::i18n::t("Claude Desktop 을 실행하면 갱신됩니다", "Open Claude Desktop to refresh").into(),
-            ));
-        };
-        // Claude Code 와 같은 조직이면 "Claude" 줄과 같은 값 → 중복 표시하지 않는다.
-        if claude::code_token().is_some_and(|code| orgs.same(&code, &tok.token)) {
-            return Err(FetchError::NotConfigured);
-        }
-        let v = claude::request_with_token(&tok.token)?;
-        Ok(ProviderUsage { plan: tok.plan, ..Claude::usage(&v) })
+        let key = aes_key(&dir).ok_or_else(super::unreadable)?;
+        super::tokens_from_config(&dir.join("config.json"), |blob| dpapi::decrypt_v10(blob, &key))
     }
 
     /// 데이터 폴더: Store 설치판(`Claude-Data\*`) 우선, 없으면 비-Store(`%APPDATA%\Claude`).
@@ -299,19 +325,100 @@ mod windows_impl {
         let wrapped = raw.strip_prefix(b"DPAPI")?;
         dpapi::unprotect(wrapped).filter(|k| k.len() == 32)
     }
+}
 
-    /// config.json 의 토큰 캐시를 풀어 토큰 후보를 모은다 (V2 우선, 없으면 V1).
-    fn read_tokens(dir: &Path, key: &[u8]) -> Option<Vec<Token>> {
-        let text = std::fs::read_to_string(dir.join("config.json")).ok()?;
-        let cfg: Value = serde_json::from_str(&text).ok()?;
-        for cache_key in ["oauth:tokenCacheV2", "oauth:tokenCache"] {
-            let Some(blob) = cfg.get(cache_key).and_then(bytes_from_json) else { continue };
-            let Some(plain) = dpapi::decrypt_v10(&blob, key) else { continue };
-            let tokens = tokens_from_cache(&plain);
-            if !tokens.is_empty() {
-                return Some(tokens);
+#[cfg(target_os = "macos")]
+mod mac_impl {
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+
+    use super::parse::Token;
+    use super::super::claude::{read_keychain, KeychainRead, KEYCHAIN_BACKOFF_SECS};
+    use super::super::time::now_unix;
+    use super::super::FetchError;
+    use crate::safe_storage;
+    use crate::state::Shared;
+
+    const KEYCHAIN_SERVICE: &str = "Claude Safe Storage";
+    const KEYCHAIN_ACCOUNT: &str = "Claude Key";
+
+    pub struct Mac {
+        shared: Arc<Shared>,
+        /// 키체인 비밀값에서 만든 AES 키. 실행 중 메모리에만 둔다 (허용 창을 매번 띄우지 않도록).
+        key: Option<Vec<u8>>,
+        /// 키체인 접근이 거부되면 이 시각(unix 초)까지 다시 묻지 않는다. RunCat 을 다시 시작하면 다시 묻는다.
+        keychain_blocked_until: Option<i64>,
+        /// 마지막으로 키체인을 읽은 시각 (unix 초). 복호화가 계속 실패해도 키체인은 1시간에 한 번만 다시 읽는다.
+        key_loaded_at: Option<i64>,
+    }
+
+    /// 저장해 둔 키로 풀리지 않을 때 키체인을 다시 읽는 최소 간격
+    const KEY_RELOAD_SECS: i64 = 60 * 60;
+
+    impl Mac {
+        pub fn new(shared: Arc<Shared>) -> Self {
+            Self { shared, key: None, keychain_blocked_until: None, key_loaded_at: None }
+        }
+
+        /// `key` 로 토큰을 읽는다. 두 번째 값: 암호문은 있었는데 풀리지 않았는지 (= 키가 틀렸을 수 있음).
+        fn try_key(cfg: &std::path::Path, key: &[u8]) -> (Result<Vec<Token>, FetchError>, bool) {
+            let failed = std::cell::Cell::new(false);
+            let result = super::tokens_from_config(cfg, |b| {
+                let plain = safe_storage::decrypt_v10(b, key);
+                failed.set(failed.get() || plain.is_none());
+                plain
+            });
+            (result, failed.get())
+        }
+
+        pub fn read_tokens(&mut self) -> Result<Vec<Token>, FetchError> {
+            if !self.shared.claude_desktop.load(Ordering::Relaxed) {
+                // 끄면 키도 버린다.
+                self.key = None;
+                return Err(FetchError::NotConfigured);
+            }
+            let cfg = super::super::home_dir()
+                .map(|h| h.join("Library/Application Support/Claude/config.json"))
+                .filter(|p| p.exists())
+                .ok_or(FetchError::NotConfigured)?;
+            if let Some(key) = &self.key {
+                let (result, bad_key) = Self::try_key(&cfg, key);
+                let recently_loaded = self.key_loaded_at.is_some_and(|t| now_unix() - t < KEY_RELOAD_SECS);
+                // 풀리지 않으면 키가 바뀌었을 수 있다 (Desktop 재설치 등) → 키체인을 다시 읽는다.
+                // 로그아웃 등으로 암호문 자체가 없으면 키체인은 건드리지 않는다.
+                if result.is_ok() || !bad_key || recently_loaded {
+                    return result;
+                }
+            }
+            let key = self.load_key()?;
+            self.key_loaded_at = Some(now_unix());
+            let (result, _) = Self::try_key(&cfg, &key);
+            self.key = Some(key);
+            result
+        }
+
+        fn load_key(&mut self) -> Result<Vec<u8>, FetchError> {
+            let denied = || {
+                FetchError::Auth(
+                    crate::i18n::t(
+                        "키체인 접근이 거부됨 — RunCat 을 다시 시작하면 다시 묻습니다",
+                        "Keychain access denied — restart RunCat to be asked again",
+                    )
+                    .into(),
+                )
+            };
+            if self.keychain_blocked_until.is_some_and(|t| now_unix() < t) {
+                return Err(denied());
+            }
+            match read_keychain(KEYCHAIN_SERVICE, Some(KEYCHAIN_ACCOUNT)) {
+                KeychainRead::Found(pw) => safe_storage::derive_key(pw.as_bytes()).ok_or_else(super::unreadable),
+                // Desktop 이 한 번도 로그인 정보를 저장하지 않은 상태
+                KeychainRead::NotFound => Err(FetchError::NotConfigured),
+                KeychainRead::Denied => {
+                    self.keychain_blocked_until = Some(now_unix() + KEYCHAIN_BACKOFF_SECS);
+                    Err(denied())
+                }
             }
         }
-        None
     }
 }

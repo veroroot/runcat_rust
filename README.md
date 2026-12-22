@@ -49,12 +49,13 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
   5시간 · 주간 한도는 Claude Code · Claude Desktop · claude.ai 웹이 함께 쓰므로,
   Claude Code 에 Desktop 과 **같은 계정**으로 로그인해 두면 Desktop · 웹에서 쓴 양도 함께 반영됩니다.
   표시되는 것은 기본 설정 폴더(`~/.claude`)로 `claude` 에 로그인한 **한 계정**입니다.
-- **Claude Desktop 사용량 (Windows, 선택 기능, 기본 꺼짐).**
+- **Claude Desktop 사용량 (선택 기능, 기본 꺼짐).**
   Claude Code 와 **다른 계정**을 Desktop 에서 쓰는 경우, 설정 → Claude Desktop 에서 켜면
   (메뉴 → 빠른 설정에서도 켤 수 있음) "Claude Desktop" 줄이 따로 추가됩니다. Desktop 이 저장해 둔 OAuth 토큰(범위가 제한된 사용량용 토큰)을
   **읽기만** 하고 갱신하지 않으며, Claude Code 와 같은 `api.anthropic.com` 으로만 보냅니다.
   Claude Code 와 같은 조직(계정)이면 같은 값이므로 "Claude" 줄만 보입니다 (두 토큰의 조직을 `api.anthropic.com` 프로필로 한 번 확인).
-  macOS 는 저장 방식이 달라 아직 지원하지 않습니다.
+  macOS 에서는 처음 켤 때 macOS 가 키체인 **"Claude Safe Storage"** 접근을 묻습니다 (Desktop 이 로그인 정보를 암호화한 키).
+  "항상 허용"을 누르세요. "거부"하면 24시간 동안(또는 RunCat 재시작 전까지) 다시 묻지 않고 이유를 표시합니다.
   5h(5시간) 한도는 Claude 가 해당 계정에 값을 줄 때만 표시됩니다. 플랜·계정에 따라 공식 사용량 페이지에도 5h 가 없으면
   7d 만 보이며, 이는 정상입니다.
 - **Claude 첫 실행 시 macOS가 Keychain 접근 허용을 묻습니다** (`security`가 "Claude Code-credentials"에 접근).
@@ -148,7 +149,7 @@ CPU 줄에는 온도 · 팬, GPU 줄에는 Renderer · Tiler 가 함께 나옵�
 **언어**: macOS 의 첫 번째 선호 언어가 한국어면 한국어, 그 외에는 영어로 표시합니다.
 설정 창 → 일반 → **언어 / Language** 에서 고정할 수 있고, 바꾸면 다시 시작한 뒤 적용됩니다.
 
-**설정 창** (메뉴 → **설정…**, ⌘,): 일반 · 러너 · 메뉴 막대 표시 · 알림을 한 화면에서 바꿉니다.
+**설정 창** (메뉴 → **설정…**, ⌘,): 일반 · 러너 · 메뉴 막대 표시 · 알림 · Claude Desktop 을 한 화면에서 바꿉니다.
 메뉴의 **빠른 설정** 하위 메뉴와 같은 값이라 어느 쪽에서 바꿔도 서로 맞춰집니다.
 
 고양이 아이콘을 클릭하면 CPU·GPU·메모리·디스크·배터리·네트워크, Top 프로세스, AI 서비스 사용량, Ollama 상태가 표시됩니다.
@@ -351,9 +352,10 @@ src/
   graph.rs         CPU/GPU/메모리 스파크라인 PNG 렌더링 (tiny-skia)
   format.rs        막대/숫자 포맷, 애니메이션 간격
   ffi.rs           CoreFoundation / IOKit FFI 선언과 헬퍼
+  safe_storage.rs  Claude Desktop 토큰 복호화 (CommonCrypto PBKDF2 · AES-CBC)
   ai/              Claude / Codex / Cursor 사용량 조회 스레드
     claude.rs codex.rs cursor.rs claude_desktop.rs http.rs time.rs
-                   claude_desktop.rs = Windows 전용, Claude Desktop 토큰으로 조회
+                   claude_desktop.rs = Claude Desktop 토큰으로 조회 (Windows · macOS)
   metrics/
     gpu.rs smc.rs thermal.rs battery.rs disk.rs network.rs process.rs ollama.rs
 assets/            고양이 프레임 PNG, AppIcon.icns (원본에서 복사)

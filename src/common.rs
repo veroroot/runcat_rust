@@ -60,9 +60,16 @@ e.g. 80% · 95%: once when the Claude 5-hour limit passes 80%, once more at 95%.
 The same threshold is not repeated for the same limit; alerts start over after the limit resets.\n\
 95% and above shows as 'almost exhausted'. Click an alert to open that service's usage page.";
 pub const KEY_SYS_ALERTS: &str = "systemAlerts";
-/// Windows 전용: Claude Desktop 로그인으로도 사용량 조회 (기본 꺼짐)
-#[cfg(windows)]
+/// Claude Desktop 로그인으로도 사용량 조회 (기본 꺼짐)
 pub const KEY_CLAUDE_DESKTOP: &str = "claudeDesktopUsage";
+#[cfg_attr(windows, allow(dead_code))]
+pub const CLAUDE_DESKTOP_HELP_KO: &str = "Claude Code 와 다른 계정을 Desktop 에서 쓸 때, Desktop 의 로그인 정보를 읽어 사용량을 따로 보여 줍니다.\n\
+읽기만 하며 갱신하지 않습니다. Claude Code 와 같은 계정이면 Claude 줄만 보입니다.\n\
+처음 켜면 macOS 가 키체인 \"Claude Safe Storage\" 접근을 묻습니다 (\"항상 허용\" 권장).";
+#[cfg_attr(windows, allow(dead_code))]
+pub const CLAUDE_DESKTOP_HELP_EN: &str = "Reads the Claude Desktop login to show its usage separately, for when Desktop uses a different account than Claude Code.\n\
+Read-only; never refreshed. If it is the same account as Claude Code, only the Claude row is shown.\n\
+The first time, macOS asks for access to the \"Claude Safe Storage\" keychain item (\"Always Allow\" recommended).";
 /// 예전 버전의 "사용자 이미지 사용" 설정 (runnerKind 가 없을 때만 참고)
 pub const KEY_CUSTOM_RUNNER_LEGACY: &str = "customRunner";
 pub const KEY_RUNNER: &str = "runnerKind";
