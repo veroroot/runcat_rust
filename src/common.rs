@@ -14,8 +14,7 @@ pub const KEY_SPEED_SOURCE: &str = "speedSource";
 pub const KEY_HOTKEY: &str = "globalHotkey";
 pub const KEY_DASHBOARD: &str = "dashboard";
 
-/// 이 프로젝트와, 아이디어 · 원본을 제공한 stchun 님의 Python 버전 (설정 창 아래쪽에 표시)
-#[cfg(windows)]
+/// 이 프로젝트와, 아이디어 · 원본을 제공한 stchun 님의 Python 버전 (설정 창 아래쪽 · 새 버전 확인)
 pub const APP_REPO_URL: &str = "https://github.com/veroroot/runcat_rust";
 pub const ORIGINAL_REPO_URL: &str = "https://github.com/stchun/runcat_python";
 pub const ORIGINAL_CREDIT_KO: &str = "아이디어 · 원본: stchun / runcat_python";
