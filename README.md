@@ -2,7 +2,10 @@
 
 > <a href="https://github.com/stchun"><img src="https://github.com/stchun.png?size=80" width="40" height="40" align="left" alt="stchun"></a>
 > **아이디어 · 원본: [@stchun](https://github.com/stchun) 님의 [runcat_python](https://github.com/stchun/runcat_python)**<br>
-> 이 프로젝트는 stchun 님이 만든 Python 버전에서 시작했습니다. 기능 구성과 고양이 이미지가 원본에서 왔습니다. 감사합니다!
+> 이 프로젝트는 stchun 님이 만든 Python 버전에서 시작했습니다. 기능 구성과 구조를 원작자의 허락을 받아 옮겼습니다. 감사합니다!
+>
+> **고양이 그림: 원조 [RunCat](https://kyome.io/runcat/index.html) — Takuto Nakamura ([@Kyome22](https://github.com/Kyome22)) 님** (Apache-2.0).
+> 이 프로젝트는 원조 RunCat 과 관련이 없는 별개의 프로젝트입니다. 자세한 내용은 [출처](#출처)를 참고하세요.
 
 [runcat_python](https://github.com/stchun/runcat_python)을 Rust로 포팅한 macOS 메뉴바 리소스 모니터입니다.
 **Windows 11 트레이 버전**도 함께 제공합니다 (아래 [Windows](#windows) 참고).
@@ -370,13 +373,15 @@ src/
                    claude_desktop.rs = Claude Desktop 토큰으로 조회 (Windows · macOS)
   metrics/
     gpu.rs smc.rs thermal.rs battery.rs disk.rs network.rs process.rs ollama.rs
-assets/            고양이 프레임 PNG, AppIcon.icns (원본에서 복사)
+assets/            고양이 프레임 PNG, AppIcon.icns (원조 RunCat 의 고양이, Apache-2.0 — 출처 참고)
   frames_dog/ frames_rabbit/ frames_turtle/
                    강아지 · 토끼 · 거북이 프레임 PNG (직접 디자인, scripts/gen_*_frames.py)
 scripts/bundle.sh  .app 번들 생성
 .github/workflows/ci.yml       macOS · Windows 빌드와 테스트 (경고도 실패), Windows exe · 설치 파일 업로드
 .github/workflows/release.yml  태그(v*) push 시 설치 파일 · zip 을 GitHub Release 에 올림
 installer/runcat.iss  Windows 설치 파일 (Inno Setup)
+THIRD_PARTY_NOTICES.txt  제3자 저작물 고지 (배포 파일에도 포함)
+third_party/RunCat/LICENSE.txt  RunCat 고양이 그림의 라이선스 (Apache-2.0)
 build.rs           Windows exe 아이콘 · 버전 정보 (assets/AppIcon.ico)
 ```
 
@@ -401,11 +406,16 @@ build.rs           Windows exe 아이콘 · 버전 정보 (assets/AppIcon.ico)
 ## 출처
 
 - **원본 · 아이디어 제공:** [@stchun](https://github.com/stchun) 님의 [runcat_python](https://github.com/stchun/runcat_python)
-  - 이 프로젝트는 위 Python 버전의 아이디어와 기능·구조를 Rust로 옮긴 것입니다.
+  - 이 프로젝트는 위 Python 버전의 아이디어와 기능·구조를 원작자의 허락을 받아 Rust로 옮긴 것입니다.
   - 앱의 설정 창 아래쪽에서도 원본 프로젝트로 이동할 수 있습니다.
-  - `assets/frames/*.png`(고양이 애니메이션 프레임)와 `assets/AppIcon.icns`는 원본 저장소에서 가져온 파일입니다.
+- **고양이 그림:** 원조 [RunCat](https://kyome.io/runcat/index.html) — Takuto Nakamura ([@Kyome22](https://github.com/Kyome22)) 님,
+  [Kyome22/menubar_runcat](https://github.com/Kyome22/menubar_runcat) · [runcat-dev](https://github.com/runcat-dev) (Apache-2.0)
+  - `assets/frames/*.png`(고양이 애니메이션 프레임)와 앱 아이콘(`assets/AppIcon.icns`, `AppIcon.ico`)의 고양이는 RunCat 의 고양이입니다.
+    파일은 runcat_python 저장소에서 가져왔으며, 원조 파일과 크기 · 렌더링이 다릅니다.
+  - 라이선스 전문: [third_party/RunCat/LICENSE.txt](third_party/RunCat/LICENSE.txt), 고지: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) (배포 파일에도 들어 있습니다)
+  - 강아지 · 토끼 · 거북이 러너는 이 프로젝트에서 직접 그렸습니다.
 - **UI 참고:** [runcat-dev/RunCatNeo](https://github.com/runcat-dev/RunCatNeo) (Apache-2.0) — 항목별 아이콘 구성,
-  메뉴 막대 지표 표시, 레이어 기반 애니메이션 아이디어를 참고했습니다. 코드·이미지는 가져오지 않았습니다.
+  메뉴 막대 지표 표시, 레이어 기반 애니메이션 아이디어를 참고했습니다. 코드는 가져오지 않았습니다 (고양이 그림은 위 항목 참고).
 - **AI 서비스 표식:** Claude · Codex(OpenAI) · Cursor 로고는 각 회사의 상표입니다. 메뉴에서 서비스를 구분하는 용도로만
   모양을 단순화해 직접 그렸으며(`src/logos.rs`), 원본 로고 파일은 포함하지 않습니다.
 - **AI 사용량 API 참고:** [steipete/CodexBar](https://github.com/steipete/CodexBar) — Claude / Codex / Cursor 사용량 엔드포인트와 응답 형식 확인에 참고했습니다.

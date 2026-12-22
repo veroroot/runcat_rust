@@ -1,0 +1,39 @@
+RunCat (Rust) - Third-Party Notices / 제3자 저작물 고지
+https://github.com/veroroot/runcat_rust
+
+This project is not affiliated with or endorsed by the authors of the original RunCat.
+이 프로젝트는 원조 RunCat 의 제작자와 관련이 없으며, 보증이나 후원을 받지 않았습니다.
+
+
+1. RunCat cat artwork / RunCat 고양이 그림
+------------------------------------------------------------
+The running-cat animation frames (assets/frames/*.png) and the cat drawn in the
+app icon (assets/AppIcon.icns, assets/AppIcon.ico) are the cat of RunCat,
+created by Takuto Nakamura (Kyome22). RunCat is the original.
+달리는 고양이 프레임과 앱 아이콘의 고양이는 Takuto Nakamura (Kyome22) 님이 만든
+원조 RunCat 의 고양이입니다.
+
+  Original : https://kyome.io/runcat/index.html
+  Source   : https://github.com/Kyome22/menubar_runcat
+             https://github.com/runcat-dev
+  License  : Apache License 2.0 (full text: third_party/RunCat/LICENSE.txt in the
+             source repository, RunCat-LICENSE.txt in the distributed packages)
+  Changes  : The files here are not the original files. They came through
+             stchun/runcat_python and differ in size and rendering (74x44 px
+             frames; icon made from one frame). AppIcon.ico was converted from
+             AppIcon.icns for Windows.
+
+
+2. runcat_python
+------------------------------------------------------------
+Idea, features and structure are based on runcat_python by stchun, used with the
+author's permission.
+아이디어 · 기능 · 구조는 stchun 님의 runcat_python 을 바탕으로 했으며, 원작자의
+허락을 받았습니다.
+
+  Source   : https://github.com/stchun/runcat_python
+
+
+The dog, rabbit and turtle runners were drawn for this project
+(scripts/gen_*_frames.py).
+강아지 · 토끼 · 거북이 러너는 이 프로젝트에서 직접 그렸습니다.
