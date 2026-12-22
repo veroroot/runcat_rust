@@ -162,7 +162,7 @@ pub fn render_trend_png(points: &[(i64, f64)], now: i64, color: (u8, u8, u8)) ->
 }
 
 /// 대시보드 미니 그래프 크기 (pt)
-pub const SPARK_W: f64 = 110.0;
+pub const SPARK_W: f64 = 140.0;
 pub const SPARK_H: f64 = 18.0;
 pub const BAR_H: f64 = 8.0;
 

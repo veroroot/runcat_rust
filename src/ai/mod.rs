@@ -126,7 +126,7 @@ impl Slot {
 /// 조회 결과를 기존 상태와 합쳐 새 상태와 다음 조회 간격을 정한다.
 fn merge(prev: &AiStatus, result: FetchResult) -> (AiStatus, Duration, Option<Duration>) {
     match result {
-        Ok(u) => (AiStatus::Ok(ProviderUsage { fetched_at: time::now_unix(), stale: false, ..u }), OK_INTERVAL, None),
+        Ok(u) => (AiStatus::Ok(ProviderUsage { fetched_at: time::now_unix(), stale: false, stale_reason: None, ..u }), OK_INTERVAL, None),
         Err(FetchError::NotConfigured) => (AiStatus::NotConfigured, IDLE_INTERVAL, None),
         Err(FetchError::Auth(msg)) => (AiStatus::Error(msg), IDLE_INTERVAL, None),
         Err(FetchError::Expired(msg)) => (AiStatus::Error(msg), EXPIRED_INTERVAL, None),
@@ -140,7 +140,7 @@ fn merge(prev: &AiStatus, result: FetchResult) -> (AiStatus, Duration, Option<Du
 
 fn keep_stale(prev: &AiStatus, msg: String) -> AiStatus {
     match prev {
-        AiStatus::Ok(u) => AiStatus::Ok(ProviderUsage { stale: true, ..u.clone() }),
+        AiStatus::Ok(u) => AiStatus::Ok(ProviderUsage { stale: true, stale_reason: Some(msg), ..u.clone() }),
         _ => AiStatus::Error(msg),
     }
 }
@@ -261,5 +261,26 @@ pub fn run(shared: Arc<Shared>) {
             .clamp(Duration::from_secs(1), OK_INTERVAL)
         };
         shared.ai.wait(wait.as_secs_f64());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transient_failure_keeps_value_with_reason() {
+        let prev = AiStatus::Ok(ProviderUsage { fetched_at: 100, ..Default::default() });
+        let (status, next, _) = merge(&prev, Err(FetchError::Transient("네트워크 오류".into())));
+        let AiStatus::Ok(u) = status else { panic!("stale value expected") };
+        assert!(u.stale);
+        assert_eq!(u.fetched_at, 100);
+        assert_eq!(u.stale_reason.as_deref(), Some("네트워크 오류"));
+        assert_eq!(next, RETRY_INTERVAL);
+
+        // 다음 성공에서 사유가 지워진다
+        let (status, _, _) = merge(&AiStatus::Ok(u), Ok(ProviderUsage::default()));
+        let AiStatus::Ok(u) = status else { panic!("ok expected") };
+        assert!(!u.stale && u.stale_reason.is_none());
     }
 }
