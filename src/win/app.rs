@@ -44,6 +44,9 @@ pub enum Action {
     Preset(usize),
     SysAlerts,
     ClaudeDesktop,
+    UpdateCheck,
+    /// 새 버전 릴리스 페이지 열기
+    Update,
     Sleep(usize),
     Autostart,
     Hotkey,
@@ -105,6 +108,7 @@ struct SettingsItems {
     presets: Vec<CheckMenuItem>,
     sys_alerts: CheckMenuItem,
     claude_desktop: CheckMenuItem,
+    update_check: CheckMenuItem,
     sleep: Vec<CheckMenuItem>,
     autostart: CheckMenuItem,
     hotkey: CheckMenuItem,
@@ -147,6 +151,7 @@ pub fn load_alert_settings(shared: &Shared) {
     shared.alert_preset.store(preset.min(notify::ALERT_PRESETS.len() - 1), Ordering::Relaxed);
     shared.sys_alerts.store(prefs::get_bool(KEY_SYS_ALERTS, true), Ordering::Relaxed);
     shared.claude_desktop.store(prefs::get_bool(KEY_CLAUDE_DESKTOP, false), Ordering::Relaxed);
+    shared.update_check.store(prefs::get_bool(KEY_UPDATE_CHECK, true), Ordering::Relaxed);
 }
 
 /// 메뉴 글자에서 '&' 는 밑줄(단축 글자) 표시이므로 그대로 보이게 바꾼다.
@@ -224,6 +229,7 @@ impl App {
         let autostart = check(&mut actions, t("Windows 시작 시 자동 실행", "Launch at Windows startup"), Action::Autostart);
         let hotkey_title = crate::tr!("단축키 {} 로 대시보드 열기", "Open Dashboard with {}", sys::HOTKEY_LABEL);
         let hotkey = check(&mut actions, &hotkey_title, Action::Hotkey);
+        let update_check = check(&mut actions, t("새 버전 확인 (하루 1번)", "Check for updates (daily)"), Action::UpdateCheck);
         let language: Vec<CheckMenuItem> =
             LANGUAGES.iter().enumerate().map(|(i, l)| check(&mut actions, l.1, Action::Language(i))).collect();
 
@@ -262,6 +268,7 @@ impl App {
                 &PredefinedMenuItem::separator(),
                 &autostart,
                 &hotkey,
+                &update_check,
                 &language_menu,
             ])
             .map_err(err)?;
@@ -321,6 +328,7 @@ impl App {
                 presets,
                 sys_alerts,
                 claude_desktop,
+                update_check,
                 sleep,
                 autostart,
                 hotkey,
@@ -548,6 +556,18 @@ impl App {
                 // AI 조회 스레드가 Desktop 슬롯을 바로 다시 조회하도록 깨운다.
                 self.shared.ai.wake();
             }
+            Action::UpdateCheck => {
+                let on = !self.shared.update_check.load(Ordering::Relaxed);
+                prefs::set_bool(KEY_UPDATE_CHECK, on);
+                self.shared.update_check.store(on, Ordering::Relaxed);
+                self.shared.ai.wake();
+            }
+            Action::Update => {
+                let version = self.shared.lock().update.clone();
+                if let Some(v) = version {
+                    sys::open(&ai::update::release_url(&v));
+                }
+            }
             Action::Sleep(i) => self.set_sleep(i),
             Action::Autostart => {
                 if !sys::set_autostart(!sys::autostart_enabled()) {
@@ -643,6 +663,7 @@ impl App {
         }
         st.sys_alerts.set_checked(self.shared.sys_alerts.load(Ordering::Relaxed));
         st.claude_desktop.set_checked(self.shared.claude_desktop.load(Ordering::Relaxed));
+        st.update_check.set_checked(self.shared.update_check.load(Ordering::Relaxed));
         let sleep_idx = match self.sleep_until {
             None => 0,
             Some(None) => SLEEP_OPTIONS.len() - 1,
@@ -707,6 +728,10 @@ fn tooltip(s: &State) -> String {
 /// 메뉴 위쪽 지표 줄들. 탭(\t) 뒤는 오른쪽 정렬로 보인다.
 fn build_rows(s: &State) -> Vec<Row> {
     let mut rows = Vec::new();
+    if let Some(v) = &s.update {
+        rows.push(Row::action(crate::tr!("새 버전 v{v} — 다운로드…", "New version v{v} — Download…"), Action::Update));
+        rows.push(Row::sep());
+    }
     rows.push(Row::text(format!("CPU   {}\t{:.0}%", bar(s.cpu, BAR_W), s.cpu)));
     rows.push(Row::text(format!("{}   {}\t{:.0}%", t("메모리", "Memory"), bar(s.mem, BAR_W), s.mem)));
     if s.disk.total_gb > 0.0 {

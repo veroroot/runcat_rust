@@ -366,6 +366,12 @@ impl UiApp<'_> {
                 }
             });
         });
+        if let Some(v) = &s.update {
+            let text = crate::tr!("새 버전 v{v} — 다운로드 페이지 열기", "New version v{v} — open the download page");
+            if ui.link(text).clicked() {
+                sys::open(&crate::ai::update::release_url(v));
+            }
+        }
         ui.separator();
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -581,6 +587,10 @@ impl UiApp<'_> {
             let label = crate::tr!("단축키 {} 로 대시보드 열기", "Open the dashboard with {}", sys::HOTKEY_LABEL);
             if ui.checkbox(&mut hotkey, label).changed() {
                 self.send(&ctx, Action::Hotkey);
+            }
+            let mut update_check = self.shared.update_check.load(Ordering::Relaxed);
+            if ui.checkbox(&mut update_check, t("새 버전 확인 (하루 1번, GitHub 릴리스)", "Check for updates (daily, GitHub releases)")).changed() {
+                self.send(&ctx, Action::UpdateCheck);
             }
             let saved = prefs::get_string(crate::i18n::KEY_LANGUAGE);
             let current = LANGUAGES.iter().position(|l| l.0 == saved.as_deref()).unwrap_or(0);

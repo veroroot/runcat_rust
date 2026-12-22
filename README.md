@@ -221,6 +221,16 @@ defaults delete local.runcat.rust legacyIconAnimation             # 되돌리기
 
 ### 4. 업데이트
 
+**새 버전 알림** (기본 켬, macOS · Windows): 하루 한 번 GitHub 릴리스를 확인해, 새 버전이 있으면
+메뉴에 **새 버전 vX.Y.Z — 다운로드…** 항목이 생기고 시스템 알림을 **버전마다 한 번** 보냅니다.
+누르면 릴리스 페이지가 열립니다. 다운로드 · 설치는 직접 합니다 (자동 설치하지 않음).
+
+- 확인: 시작하고 몇 분 안에 한 번, 이후 하루에 한 번 (`api.github.com` 으로 요청; 토큰 · 개인 정보 없이 "RunCat/버전" 만 보냄).
+  실패하면 조용히 넘어가고 6시간 뒤 다시 확인합니다. 초안 · 사전 릴리스는 대상이 아닙니다.
+- 끄기: 빠른 설정 → **새 버전 확인 (하루 1번)**, 또는 설정 창 → 일반.
+
+릴리스 파일로 설치했다면 새 `RunCat.app` 으로 교체하면 됩니다. 소스로 빌드했다면:
+
 ```bash
 cd runcat_rust
 git pull
@@ -291,7 +301,8 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 - **오른쪽 클릭**하면 메뉴가 열립니다. 마우스를 올리면 CPU · 메모리 · AI 사용량 요약이 보입니다.
   - 메뉴: 지표 · 상위 프로세스 · AI 사용량 · Ollama, **대시보드 열기**, **설정…**, 잠자기 방지, 빠른 설정, 상태 요약 복사, 작업 관리자 열기.
 - **설정 창**: Windows 시작 시 자동 실행, 단축키, 언어, 러너 모양 · 사용자 이미지 폴더, 달리는 속도 기준, 상태 색,
-  AI 사용량 경고(기준 선택) · 배터리 부족 알림, Claude Desktop 사용량 표시(기본 꺼짐). 메뉴의 **빠른 설정**에서도 같은 항목을 바꿀 수 있습니다.
+  AI 사용량 경고(기준 선택) · 배터리 부족 알림, Claude Desktop 사용량 표시(기본 꺼짐), 새 버전 확인(기본 켬). 메뉴의 **빠른 설정**에서도 같은 항목을 바꿀 수 있습니다.
+- **새 버전 알림**: 새 버전이 있으면 메뉴 맨 위와 대시보드에 다운로드 링크가 생기고 알림을 한 번 보냅니다 (macOS 와 같음).
 - **전역 단축키** `Ctrl+Alt+R` (설정에서 켜기): 어디서든 대시보드를 엽니다. 다른 프로그램이 쓰고 있으면 알려 줍니다.
 - **사용자 러너 이미지**: 러너 모양 → 사용자 이미지 폴더 열기… 로 `%APPDATA%\RunCat-Rust\runner` 에 PNG 2 ~ 30장을 넣고
   **사용자 이미지**를 고릅니다 (macOS 와 같은 규칙, 폴더의 README.txt 참고).
@@ -355,6 +366,7 @@ src/
   safe_storage.rs  Claude Desktop 토큰 복호화 (CommonCrypto PBKDF2 · AES-CBC)
   ai/              Claude / Codex / Cursor 사용량 조회 스레드
     claude.rs codex.rs cursor.rs claude_desktop.rs http.rs time.rs
+                   update.rs = 새 버전 확인 (GitHub 릴리스, 하루 1번)
                    claude_desktop.rs = Claude Desktop 토큰으로 조회 (Windows · macOS)
   metrics/
     gpu.rs smc.rs thermal.rs battery.rs disk.rs network.rs process.rs ollama.rs

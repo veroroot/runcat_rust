@@ -62,6 +62,8 @@ The same threshold is not repeated for the same limit; alerts start over after t
 pub const KEY_SYS_ALERTS: &str = "systemAlerts";
 /// Claude Desktop 로그인으로도 사용량 조회 (기본 꺼짐)
 pub const KEY_CLAUDE_DESKTOP: &str = "claudeDesktopUsage";
+/// 새 버전 확인 (하루 1번, 기본 켜짐)
+pub const KEY_UPDATE_CHECK: &str = "updateCheck";
 #[cfg_attr(windows, allow(dead_code))]
 pub const CLAUDE_DESKTOP_HELP_KO: &str = "Claude Code 와 다른 계정을 Desktop 에서 쓸 때, Desktop 의 로그인 정보를 읽어 사용량을 따로 보여 줍니다.\n\
 읽기만 하며 갱신하지 않습니다. Claude Code 와 같은 계정이면 Claude 줄만 보입니다.\n\

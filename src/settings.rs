@@ -23,6 +23,7 @@ pub struct Values {
     pub preset_index: usize,
     pub sys_alerts_on: bool,
     pub claude_desktop_on: bool,
+    pub update_check_on: bool,
     pub language_index: usize,
 }
 
@@ -53,6 +54,7 @@ pub struct SettingsWindow {
     preset: Id,
     sys_alerts: Id,
     claude_desktop: Id,
+    update_check: Id,
 }
 
 const W: f64 = 460.0;
@@ -103,6 +105,13 @@ impl SettingsWindow {
         l.advance(24.0);
         let dashboard = l.put(
             appkit::new_checkbox(crate::i18n::t("대시보드 카드로 보기 (끄면 글자 메뉴)", "Show dashboard card (off: text menu)"), target, sel!(toggleDashboard:), 0, zero),
+            INDENT,
+            360.0,
+            20.0,
+        );
+        l.advance(24.0);
+        let update_check = l.put(
+            appkit::new_checkbox(crate::i18n::t("새 버전 확인 (하루 1번, GitHub 릴리스)", "Check for updates (daily, GitHub releases)"), target, sel!(toggleUpdateCheck:), 0, zero),
             INDENT,
             360.0,
             20.0,
@@ -208,7 +217,7 @@ impl SettingsWindow {
             appkit::add_subview(&content, view);
         }
 
-        Self { window, language, login, hotkey, dashboard, runner, speed, status_color, bars, ai_alerts, preset, sys_alerts, claude_desktop }
+        Self { window, language, login, hotkey, dashboard, runner, speed, status_color, bars, ai_alerts, preset, sys_alerts, claude_desktop, update_check }
     }
 
     pub fn show(&self) {
@@ -233,6 +242,7 @@ impl SettingsWindow {
         appkit::set_control_enabled(&self.preset, v.ai_alerts_on);
         appkit::set_control_on(&self.sys_alerts, v.sys_alerts_on);
         appkit::set_control_on(&self.claude_desktop, v.claude_desktop_on);
+        appkit::set_control_on(&self.update_check, v.update_check_on);
         appkit::popup_select(&self.language, v.language_index as isize);
     }
 }

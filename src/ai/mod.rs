@@ -13,6 +13,7 @@ mod cursor;
 mod http;
 pub mod history;
 pub mod time;
+pub mod update;
 
 use std::io::Read;
 use std::process::{Command, ExitStatus, Stdio};
@@ -171,6 +172,7 @@ pub fn run(shared: Arc<Shared>) {
     // 꺼지면 provider 가 네트워크 없이 NotConfigured 를 돌려줘 줄이 바로 사라진다.
     let cd_index = PROVIDERS.iter().position(|p| *p == "Claude Desktop");
     let mut cd_enabled = shared.claude_desktop.load(Ordering::Relaxed);
+    let mut updates = update::Checker::new();
 
     loop {
         let menu_open = shared.lock().menu_open;
@@ -245,6 +247,7 @@ pub fn run(shared: Arc<Shared>) {
                 slot.next_at = Instant::now() + next;
                 slot.blocked_until = block.map(|b| Instant::now() + b);
             }
+            updates.tick(&shared);
         }
 
         // 다음 예정 시각까지 대기 (메뉴가 열리거나 화면이 켜지면 즉시 깨어남).
