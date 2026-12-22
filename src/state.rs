@@ -223,7 +223,7 @@ pub struct Shared {
     pub alert_preset: AtomicUsize,
     /// 설정: CPU 고온 · 배터리 부족 알림
     pub sys_alerts: AtomicBool,
-    /// 설정(Windows): Claude Desktop 로그인으로도 사용량 조회 (기본 꺼짐)
+    /// 설정: Claude Desktop 로그인으로도 사용량 조회 (기본 꺼짐)
     pub claude_desktop: AtomicBool,
 }
 

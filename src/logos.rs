@@ -93,7 +93,7 @@ fn cursor(pm: &mut Pixmap) {
 pub fn png(provider: &str) -> Option<(Vec<u8>, bool)> {
     let mut pm = Pixmap::new(PX, PX)?;
     let template = match provider {
-        "Claude" => {
+        "Claude" | "Claude Desktop" => {
             claude(&mut pm);
             false
         }

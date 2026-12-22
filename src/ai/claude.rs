@@ -27,14 +27,13 @@ use crate::state::{ProviderUsage, UsageBar};
 const KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 /// 토큰의 계정 · 조직 정보 (Claude Code 와 Desktop 이 같은 계정인지 가릴 때만 쓴다)
-#[cfg(windows)]
 const PROFILE_URL: &str = "https://api.anthropic.com/api/oauth/profile";
 const BETA: &str = "oauth-2025-04-20";
 /// Keychain 접근이 거부되면 이 시간 동안 다시 묻지 않는다 (대화상자 반복 방지).
 /// 다시 시도하려면 RunCat 을 재시작하면 된다.
 /// 벽시계(unix 초) 기준: Instant 는 잠자기 동안 멈춰 실제로는 며칠씩 늘어날 수 있다.
 #[cfg(target_os = "macos")]
-const KEYCHAIN_BACKOFF_SECS: i64 = 24 * 60 * 60;
+pub(crate) const KEYCHAIN_BACKOFF_SECS: i64 = 24 * 60 * 60;
 /// security 의 errSecItemNotFound 종료 코드
 #[cfg(target_os = "macos")]
 const SECURITY_NOT_FOUND: i32 = 44;
@@ -63,18 +62,21 @@ pub struct Claude {
 }
 
 #[cfg(target_os = "macos")]
-enum KeychainRead {
+pub(crate) enum KeychainRead {
     Found(String),
     NotFound,
     Denied,
 }
 
+/// 키체인 항목의 비밀값을 `/usr/bin/security` 로 읽는다 (처음 한 번 macOS 가 허용을 묻는다).
 #[cfg(target_os = "macos")]
-fn read_keychain() -> KeychainRead {
-    let out = run_command(
-        Command::new("/usr/bin/security").args(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"]),
-        KEYCHAIN_TIMEOUT,
-    );
+pub(crate) fn read_keychain(service: &str, account: Option<&str>) -> KeychainRead {
+    let mut cmd = Command::new("/usr/bin/security");
+    cmd.args(["find-generic-password", "-s", service]);
+    if let Some(a) = account {
+        cmd.args(["-a", a]);
+    }
+    let out = run_command(cmd.arg("-w"), KEYCHAIN_TIMEOUT);
     match out {
         Some(o) if o.status.success() => {
             let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
@@ -127,7 +129,7 @@ impl Claude {
         // macOS 는 Keychain 을 먼저 보고, Windows 는 파일(~/.claude/.credentials.json)만 쓴다.
         #[cfg(target_os = "macos")]
         if self.keychain_blocked_until.map_or(true, |t| now_unix() >= t) {
-            match read_keychain() {
+            match read_keychain(KEYCHAIN_SERVICE, None) {
                 KeychainRead::Found(json) => {
                     if let Some(c) = parse_creds(&json) {
                         return Some(c);
@@ -183,7 +185,6 @@ fn get_with_token(url: &str, token: &str) -> Result<Value, FetchError> {
 
 /// 토큰이 속한 조직 UUID. 못 얻으면 None (호출하는 쪽은 "다른 계정"으로 간주).
 /// `.claude.json` 의 계정 정보는 실제 토큰의 계정과 다를 수 있어 쓰지 않는다.
-#[cfg(windows)]
 pub(crate) fn org_uuid(token: &str) -> Option<String> {
     let v = get_with_token(PROFILE_URL, token).ok()?;
     v.get("organization")?.get("uuid")?.as_str().filter(|s| !s.is_empty()).map(str::to_string)
@@ -196,11 +197,34 @@ pub(crate) fn code_token() -> Option<String> {
     parse_creds(&json).filter(|c| !c.expired()).map(|c| c.token)
 }
 
+/// macOS: "Claude" 줄이 마지막으로 쓴 토큰 (토큰, 만료 ms). 메모리에만 둔다.
+/// Claude Desktop 쪽에서 키체인을 한 번 더 읽어 허용 창이 또 뜨는 일이 없도록 Claude 조회가 채워 둔다.
+#[cfg(target_os = "macos")]
+static CODE_TOKEN: std::sync::Mutex<Option<(String, Option<i64>)>> = std::sync::Mutex::new(None);
+
+/// Claude Code 의 만료되지 않은 접근 토큰 (macOS: 같은 실행 중 "Claude" 줄이 읽어 둔 것).
+#[cfg(target_os = "macos")]
+pub(crate) fn code_token() -> Option<String> {
+    let guard = CODE_TOKEN.lock().ok()?;
+    let (token, expires_at_ms) = guard.as_ref()?;
+    let c = Creds { token: token.clone(), expires_at_ms: *expires_at_ms, plan: None };
+    (!c.expired()).then_some(c.token)
+}
+
+#[cfg(target_os = "macos")]
+fn remember_code_token(creds: Option<&Creds>) {
+    if let Ok(mut g) = CODE_TOKEN.lock() {
+        *g = creds.map(|c| (c.token.clone(), c.expires_at_ms));
+    }
+}
+
 impl Provider for Claude {
     fn fetch(&mut self) -> FetchResult {
         if self.creds.as_ref().map_or(true, Creds::expired) {
             self.creds = self.load_creds();
         }
+        #[cfg(target_os = "macos")]
+        remember_code_token(self.creds.as_ref());
         let Some(creds) = &self.creds else { return Err(FetchError::NotConfigured) };
         if creds.expired() {
             return Err(FetchError::Expired(crate::i18n::t("토큰 만료 — claude 를 실행하면 갱신됩니다", "Token expired — run claude to refresh").into()));
@@ -214,6 +238,8 @@ impl Provider for Claude {
             if let Some(fresh) = self.creds.as_ref().filter(|c| c.token != old && !c.expired()) {
                 result = request(fresh);
             }
+            #[cfg(target_os = "macos")]
+            remember_code_token(self.creds.as_ref());
         }
         let plan = self.creds.as_ref().and_then(|c| c.plan.clone());
         match result {
@@ -221,6 +247,8 @@ impl Provider for Claude {
             Err(FetchError::Auth(_)) => {
                 // 다음 회차에 저장소에서 새 토큰을 다시 읽는다.
                 self.creds = None;
+                #[cfg(target_os = "macos")]
+                remember_code_token(None);
                 Err(FetchError::Auth(crate::i18n::t("인증 실패 — claude 에서 다시 로그인하세요", "Auth failed — log in again in claude").into()))
             }
             Err(e) => Err(e),

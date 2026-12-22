@@ -22,6 +22,7 @@ pub struct Values {
     pub ai_alerts_on: bool,
     pub preset_index: usize,
     pub sys_alerts_on: bool,
+    pub claude_desktop_on: bool,
     pub language_index: usize,
 }
 
@@ -51,6 +52,7 @@ pub struct SettingsWindow {
     ai_alerts: Id,
     preset: Id,
     sys_alerts: Id,
+    claude_desktop: Id,
 }
 
 const W: f64 = 460.0;
@@ -167,6 +169,20 @@ impl SettingsWindow {
             l.put(appkit::new_checkbox(&c.sys_alert_title, target, sel!(toggleSystemAlerts:), 0, zero), INDENT, 380.0, 20.0);
         l.advance(36.0);
 
+        // Claude Desktop (기본 꺼짐)
+        header(&mut l, "Claude Desktop");
+        let claude_desktop = l.put(
+            appkit::new_checkbox(crate::i18n::t("Claude Desktop 사용량도 표시", "Also show Claude Desktop usage"), target, sel!(toggleClaudeDesktop:), 0, zero),
+            INDENT,
+            380.0,
+            20.0,
+        );
+        l.advance(26.0);
+        help(&mut l, crate::i18n::t("Claude Code 와 다른 계정을 Desktop 에서 쓸 때 사용량을 따로 보여 줍니다.", "Shows Desktop usage separately when it uses a different account than Claude Code."));
+        help(&mut l, crate::i18n::t("읽기만 하며 갱신하지 않습니다. 같은 계정이면 Claude 줄만 보입니다.", "Read-only; never refreshed. Same account: only the Claude row is shown."));
+        help(&mut l, crate::i18n::t("처음 켜면 키체인 \"Claude Safe Storage\" 접근을 묻습니다 (항상 허용 권장).", "First time: macOS asks for the \"Claude Safe Storage\" keychain item (Always Allow)."));
+        l.advance(18.0);
+
         // 아래쪽: 버전 · 원본 프로젝트 (stchun 님의 runcat_python). 버튼은 오른쪽, 버전은 버튼 높이 가운데에 맞춘다.
         l.put(
             appkit::new_button(crate::common::pick(crate::common::ORIGINAL_CREDIT_KO, crate::common::ORIGINAL_CREDIT_EN), target, sel!(openOriginalProject:), zero),
@@ -192,7 +208,7 @@ impl SettingsWindow {
             appkit::add_subview(&content, view);
         }
 
-        Self { window, language, login, hotkey, dashboard, runner, speed, status_color, bars, ai_alerts, preset, sys_alerts }
+        Self { window, language, login, hotkey, dashboard, runner, speed, status_color, bars, ai_alerts, preset, sys_alerts, claude_desktop }
     }
 
     pub fn show(&self) {
@@ -216,6 +232,7 @@ impl SettingsWindow {
         appkit::popup_select(&self.preset, v.preset_index as isize);
         appkit::set_control_enabled(&self.preset, v.ai_alerts_on);
         appkit::set_control_on(&self.sys_alerts, v.sys_alerts_on);
+        appkit::set_control_on(&self.claude_desktop, v.claude_desktop_on);
         appkit::popup_select(&self.language, v.language_index as isize);
     }
 }

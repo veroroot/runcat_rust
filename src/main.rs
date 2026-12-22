@@ -47,6 +47,8 @@ mod power;
 #[cfg(target_os = "macos")]
 mod runner;
 #[cfg(target_os = "macos")]
+mod safe_storage;
+#[cfg(target_os = "macos")]
 mod settings;
 
 // Windows
