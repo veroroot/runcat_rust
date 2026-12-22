@@ -79,6 +79,8 @@ fn read_token() -> Result<String, FetchError> {
     let out = run_command(
         Command::new("/usr/bin/sqlite3")
             .arg("-readonly")
+            // Cursor 가 쓰는 중이면(깨어난 직후 토큰 갱신 등) 바로 실패하지 말고 잠시 기다린다
+            .args(["-cmd", ".timeout 3000"])
             .arg(&db)
             .arg(TOKEN_QUERY),
         Duration::from_secs(5),

@@ -1793,7 +1793,7 @@ impl Controller {
                         title.push((plan.clone(), Tone::Normal));
                     }
                     if u.stale {
-                        title.push((crate::tr!("  (갱신 실패 · {} 값)", "  (update failed · from {})", ago(u.fetched_at)), Tone::Warn));
+                        title.push((format!("  ({})", u.stale_text(&ago(u.fetched_at))), Tone::Warn));
                     }
                     st.set(&rows.title, &st.title, &title);
                     appkit::set_hidden(&rows.title, false);

@@ -478,7 +478,7 @@ impl UiApp<'_> {
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let when = if u.stale {
-                                crate::tr!("갱신 실패 · {} 값", "update failed · from {}", ago(u.fetched_at))
+                                u.stale_text(&ago(u.fetched_at))
                             } else {
                                 ago(u.fetched_at)
                             };

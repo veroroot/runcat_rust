@@ -127,12 +127,24 @@ pub struct ProviderUsage {
     pub notes: Vec<String>,
     /// 마지막 조회가 실패해 이전 값을 보여주는 중
     pub stale: bool,
+    /// stale 일 때 마지막 실패 사유 (예: "네트워크 오류")
+    pub stale_reason: Option<String>,
     /// 이 값을 받아온 시각 (unix 초)
     pub fetched_at: i64,
     /// 한도별 소진 예상 시각 (bars 와 같은 순서; 리셋 전에 소진되지 않으면 None)
     pub forecast: Vec<Option<i64>>,
     /// 첫 번째 한도의 최근 사용률 기록 (시각, %)
     pub trend: Vec<(i64, f64)>,
+}
+
+impl ProviderUsage {
+    /// 이전 값을 보여주는 중일 때의 안내. `ago` 는 "4분 전" 같은 받아온 시각 표시.
+    pub fn stale_text(&self, ago: &str) -> String {
+        match &self.stale_reason {
+            Some(r) => crate::tr!("갱신 실패: {r} · {ago} 값", "update failed: {r} · from {ago}"),
+            None => crate::tr!("갱신 실패 · {ago} 값", "update failed · from {ago}"),
+        }
+    }
 }
 
 #[derive(Clone, Default, Debug)]

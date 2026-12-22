@@ -758,7 +758,7 @@ fn build_rows(s: &State) -> Vec<Row> {
             AiStatus::Ok(u) => {
                 let plan = u.plan.as_deref().map(|p| format!(" · {}", esc(p))).unwrap_or_default();
                 let when = if u.stale {
-                    crate::tr!("갱신 실패 · {} 값", "update failed · from {}", ago(u.fetched_at))
+                    esc(&u.stale_text(&ago(u.fetched_at)))
                 } else {
                     ago(u.fetched_at)
                 };
