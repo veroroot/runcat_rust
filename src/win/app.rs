@@ -159,17 +159,16 @@ fn esc(s: &str) -> String {
     s.replace('&', "&&")
 }
 
-/// 러너 프레임. 사용자 이미지를 읽지 못하면 이유와 함께 고양이를 돌려준다.
+/// 러너 프레임. 사용자 이미지를 읽지 못하면 이유와 함께 강아지(기본)를 돌려준다.
 fn runner_frames(kind: usize) -> (Vec<Pixmap>, Option<String>) {
     let pngs: &[&[u8]] = match kind {
-        RUNNER_DOG => &DOG_PNGS,
         RUNNER_RABBIT => &RABBIT_PNGS,
         RUNNER_TURTLE => &TURTLE_PNGS,
         RUNNER_CUSTOM => match load_custom_pngs(|b| Pixmap::decode_png(b).ok()) {
             Ok(frames) => return (frames, None),
-            Err(e) => return (icons::decode(&CAT_PNGS), Some(e)),
+            Err(e) => return (icons::decode(&DOG_PNGS), Some(e)),
         },
-        _ => &CAT_PNGS,
+        _ => &DOG_PNGS,
     };
     (icons::decode(pngs), None)
 }
@@ -292,7 +291,7 @@ impl App {
         ])
         .map_err(err)?;
 
-        // 사용자 이미지를 못 읽으면 고양이로 시작한다 (알림은 고를 때만).
+        // 사용자 이미지를 못 읽으면 강아지로 시작한다 (알림은 고를 때만).
         let (frames, _) = runner_frames(saved_runner());
         let size = sys::tray_icon_px();
         let light = sys::taskbar_is_light();
@@ -453,8 +452,8 @@ impl App {
         let (frames, error) = runner_frames(kind);
         if let Some(e) = error {
             sys::message_box(&e, "RunCat");
-            // 사용자 이미지를 읽지 못하면 고양이로 되돌린다.
-            prefs::set_int(KEY_RUNNER, RUNNER_CAT as i64);
+            // 사용자 이미지를 읽지 못하면 강아지로 되돌린다.
+            prefs::set_int(KEY_RUNNER, RUNNER_DEFAULT as i64);
         } else {
             prefs::set_int(KEY_RUNNER, kind as i64);
         }

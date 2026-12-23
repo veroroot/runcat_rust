@@ -60,7 +60,10 @@ Name: "autostart"; Description: "{cm:AutoStart}"
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\third_party\RunCat\LICENSE.txt"; DestDir: "{app}"; DestName: "RunCat-LICENSE.txt"; Flags: ignoreversion
+
+; 0.3.9 ~ 0.3.10 이 넣던 고양이 그림의 라이선스 (그림이 없어져 필요 없음)
+[InstallDelete]
+Type: files; Name: "{app}\RunCat-LICENSE.txt"
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelID}"

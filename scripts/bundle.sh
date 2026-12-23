@@ -32,9 +32,8 @@ rm -rf "$OUT"
 mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
 cp "$BIN" "$OUT/Contents/MacOS/${APP_NAME}"
 cp assets/AppIcon.icns "$OUT/Contents/Resources/AppIcon.icns"
-# 제3자 저작물 고지 · 라이선스 (서명 전에 넣어야 한다)
+# 제3자 저작물 고지 (서명 전에 넣어야 한다)
 cp THIRD_PARTY_NOTICES.txt "$OUT/Contents/Resources/THIRD_PARTY_NOTICES.txt"
-cp third_party/RunCat/LICENSE.txt "$OUT/Contents/Resources/RunCat-LICENSE.txt"
 
 cat > "$OUT/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

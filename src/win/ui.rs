@@ -773,11 +773,11 @@ fn terminate(name: &str, pid: u32) {
 pub const LANGUAGES: [(Option<&str>, &str); 3] = [(None, "자동 / Auto"), (Some("ko"), "한국어"), (Some("en"), "English")];
 
 pub fn saved_runner() -> usize {
-    let kind = prefs::get_int(KEY_RUNNER).and_then(|k| usize::try_from(k).ok()).unwrap_or(RUNNER_CAT);
+    let kind = prefs::get_int(KEY_RUNNER).and_then(|k| usize::try_from(k).ok()).unwrap_or(RUNNER_DEFAULT);
     if RUNNER_MENU.iter().any(|r| r.0 == kind) {
         kind
     } else {
-        RUNNER_CAT
+        RUNNER_DEFAULT
     }
 }
 

@@ -75,22 +75,16 @@ The first time, macOS asks for access to the \"Claude Safe Storage\" keychain it
 pub const KEY_CUSTOM_RUNNER_LEGACY: &str = "customRunner";
 pub const KEY_RUNNER: &str = "runnerKind";
 
-/// 기본 러너 프레임 (PNG, 템플릿: 모양만 쓰고 색은 메뉴 막대 · 작업 표시줄에 맞춘다)
-pub const CAT_PNGS: [&[u8]; 5] = [
-    include_bytes!("../assets/frames/frame_0.png"),
-    include_bytes!("../assets/frames/frame_1.png"),
-    include_bytes!("../assets/frames/frame_2.png"),
-    include_bytes!("../assets/frames/frame_3.png"),
-    include_bytes!("../assets/frames/frame_4.png"),
-];
-
-/// 직접 디자인한 강아지 (scripts/gen_dog_frames.py 로 생성)
-pub const DOG_PNGS: [&[u8]; 5] = [
+/// 내장 러너 프레임 (PNG, 템플릿: 모양만 쓰고 색은 메뉴 막대 · 작업 표시줄에 맞춘다)
+///
+/// 기본 러너인 강아지 (scripts/gen_dog_frames.py 로 생성)
+pub const DOG_PNGS: [&[u8]; 6] = [
     include_bytes!("../assets/frames_dog/frame_0.png"),
     include_bytes!("../assets/frames_dog/frame_1.png"),
     include_bytes!("../assets/frames_dog/frame_2.png"),
     include_bytes!("../assets/frames_dog/frame_3.png"),
     include_bytes!("../assets/frames_dog/frame_4.png"),
+    include_bytes!("../assets/frames_dog/frame_5.png"),
 ];
 
 /// 직접 디자인한 토끼 (scripts/gen_rabbit_frames.py)
@@ -112,15 +106,15 @@ pub const TURTLE_PNGS: [&[u8]; 5] = [
 ];
 
 /// 러너 종류 = 저장값 = 메뉴 항목 tag. 저장값이 바뀌지 않도록 새 러너는 뒤에 번호를 붙인다.
-pub const RUNNER_CAT: usize = 0;
+/// 0 은 0.3.x 의 고양이였다: 저장된 0 은 모르는 값처럼 기본 러너로 읽으며, 다시 쓰지 않는다.
 pub const RUNNER_DOG: usize = 1;
 pub const RUNNER_CUSTOM: usize = 2;
 pub const RUNNER_RABBIT: usize = 3;
 pub const RUNNER_TURTLE: usize = 4;
+pub const RUNNER_DEFAULT: usize = RUNNER_DOG;
 /// 메뉴에 보이는 순서: (종류, 제목)
-pub const RUNNER_MENU: [(usize, &str, &str); 5] = [
-    (RUNNER_CAT, "고양이 (기본)", "Cat (default)"),
-    (RUNNER_DOG, "강아지", "Dog"),
+pub const RUNNER_MENU: [(usize, &str, &str); 4] = [
+    (RUNNER_DOG, "강아지 (기본)", "Dog (default)"),
     (RUNNER_RABBIT, "토끼", "Rabbit"),
     (RUNNER_TURTLE, "거북이", "Turtle"),
     (RUNNER_CUSTOM, "사용자 이미지", "Custom Images"),

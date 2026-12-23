@@ -62,8 +62,7 @@ jobs:
       - name: Portable zip
         shell: pwsh
         run: |
-          Copy-Item third_party\RunCat\LICENSE.txt target\release\RunCat-LICENSE.txt
-          Compress-Archive -Path target\release\runcat.exe, THIRD_PARTY_NOTICES.txt, target\release\RunCat-LICENSE.txt -DestinationPath "dist\RunCat-$env:VERSION-windows-x64.zip"
+          Compress-Archive -Path target\release\runcat.exe, THIRD_PARTY_NOTICES.txt -DestinationPath "dist\RunCat-$env:VERSION-windows-x64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: windows

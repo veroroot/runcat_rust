@@ -111,7 +111,7 @@ fn main() {
             appkit::show_alert(
                 &app,
                 crate::i18n::t("RunCat 이 이미 실행 중입니다.", "RunCat is already running."),
-                crate::i18n::t("메뉴 막대의 고양이 아이콘을 확인하세요.", "Look for the cat icon in the menu bar."),
+                crate::i18n::t("메뉴 막대의 강아지 아이콘을 확인하세요.", "Look for the running dog icon in the menu bar."),
             );
             return;
         }

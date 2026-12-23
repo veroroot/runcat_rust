@@ -4,12 +4,11 @@
 > **아이디어 · 원본: [@stchun](https://github.com/stchun) 님의 [runcat_python](https://github.com/stchun/runcat_python)**<br>
 > 이 프로젝트는 stchun 님이 만든 Python 버전에서 시작했습니다. 기능 구성과 구조를 원작자의 허락을 받아 옮겼습니다. 감사합니다!
 >
-> **고양이 그림: 원조 [RunCat](https://kyome.io/runcat/index.html) — Takuto Nakamura ([@Kyome22](https://github.com/Kyome22)) 님** (Apache-2.0).
-> 이 프로젝트는 원조 RunCat 과 관련이 없는 별개의 프로젝트입니다. 자세한 내용은 [출처](#출처)를 참고하세요.
+> 이 프로젝트는 원조 [RunCat](https://kyome.io/runcat/index.html)(Takuto Nakamura 님)과 관련이 없는 별개의 프로젝트입니다. 자세한 내용은 [출처](#출처)를 참고하세요.
 
 [runcat_python](https://github.com/stchun/runcat_python)을 Rust로 포팅한 macOS 메뉴바 리소스 모니터입니다.
 **Windows 11 트레이 버전**도 함께 제공합니다 (아래 [Windows](#windows) 참고).
-고양이 아이콘이 CPU/GPU 부하에 따라 빨리 달리고, 메뉴를 열면 시스템 상태를 자세히 보여줍니다.
+강아지 아이콘이 CPU/GPU 부하에 따라 빨리 달리고, 메뉴를 열면 시스템 상태를 자세히 보여줍니다.
 
 Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 네이티브 바이너리**로 동작합니다.
 
@@ -140,7 +139,7 @@ mv target/release/RunCat.app /Applications/  # Applications 로 이동
 open /Applications/RunCat.app                # 실행
 ```
 
-메뉴 막대에 고양이 아이콘이 나타나면 설치 완료입니다. Dock에는 아이콘이 생기지 않습니다.
+메뉴 막대에 강아지 아이콘이 나타나면 설치 완료입니다. Dock에는 아이콘이 생기지 않습니다.
 
 ### 2. 메뉴 보기
 
@@ -155,8 +154,8 @@ CPU 줄에는 온도 · 팬, GPU 줄에는 Renderer · Tiler 가 함께 나옵�
 **설정 창** (메뉴 → **설정…**, ⌘,): 일반 · 러너 · 메뉴 막대 표시 · 알림 · Claude Desktop 을 한 화면에서 바꿉니다.
 메뉴의 **빠른 설정** 하위 메뉴와 같은 값이라 어느 쪽에서 바꿔도 서로 맞춰집니다.
 
-고양이 아이콘을 클릭하면 CPU·GPU·메모리·디스크·배터리·네트워크, Top 프로세스, AI 서비스 사용량, Ollama 상태가 표시됩니다.
-메뉴가 열려 있는 동안 1초마다 갱신됩니다. 고양이는 CPU/GPU 부하가 높을수록 빨리 달립니다.
+강아지 아이콘을 클릭하면 CPU·GPU·메모리·디스크·배터리·네트워크, Top 프로세스, AI 서비스 사용량, Ollama 상태가 표시됩니다.
+메뉴가 열려 있는 동안 1초마다 갱신됩니다. 강아지는 CPU/GPU 부하가 높을수록 빨리 달립니다.
 
 - **AI 소진 예측 · 추이**: 최근 1시간 사용 속도로 계산해, 리셋 전에 다 쓸 것 같으면 한도 줄 끝에
   `· 이 속도면 14:40 소진`(빨강)을 붙입니다. 서비스마다 첫 번째 한도(보통 5시간)의 최근 5시간 추이를
@@ -178,12 +177,13 @@ CPU 줄에는 온도 · 팬, GPU 줄에는 Renderer · Tiler 가 함께 나옵�
 - AI 서비스는 각 서비스 대표 로고를 단순화해 직접 그린 표식 (Claude 주황 별, Codex 꽃 매듭, Cursor 큐브)
 - 그래프에 CPU · GPU 와 함께 **메모리** 사용률 선(보라) 추가
 - **설정** 하위 메뉴: 알림 / 메뉴 막대 표시 / 러너 모양 / 로그인 시 자동 실행
-- 고양이 아이콘과 메뉴 막대 지표는 ⌘ 를 누른 채 드래그해 위치를 바꿀 수 있고, 재시작해도 그 위치가 유지됩니다.
+- 강아지 아이콘과 메뉴 막대 지표는 ⌘ 를 누른 채 드래그해 위치를 바꿀 수 있고, 재시작해도 그 위치가 유지됩니다.
 
-**러너 모양**: 설정 → 러너 모양에서 **고양이**(기본) · **강아지** · **토끼** · **거북이** · **사용자 이미지** 중에서 고릅니다.
+**러너 모양**: 설정 → 러너 모양에서 **강아지**(기본) · **토끼** · **거북이** · **사용자 이미지** 중에서 고릅니다.
 강아지 · 토끼 · 거북이는 이 프로젝트용으로 직접 디자인한 실루엣입니다
 (`scripts/gen_{dog,rabbit,turtle}_frames.py` 로 생성 → `assets/frames_{dog,rabbit,turtle}/`).
-다리 각도 등을 바꾸려면 스크립트의 숫자를 고친 뒤 다시 실행하면 됩니다 (Pillow 필요).
+다리 각도 등을 바꾸려면 스크립트의 숫자를 고친 뒤 다시 실행하면 됩니다 (Pillow 필요, 강아지는 pycairo 도 필요).
+앱 아이콘은 같은 강아지로 `scripts/gen_app_icon.py` 가 만듭니다.
 
 사용자 이미지 — 직접 만든 PNG 애니메이션을 쓸 수 있습니다:
 
@@ -191,9 +191,9 @@ CPU 줄에는 온도 · 팬, GPU 줄에는 Renderer · Tiler 가 함께 나옵�
 2. 프레임 PNG 를 이름 순서대로 넣습니다 (예: `frame_0.png` ~ `frame_4.png`, 2 ~ 30장, 장당 512KB 이하).
    투명 배경에 모양만 있으면 되고, 색은 메뉴 막대 색(흰색/검정)으로 바뀝니다. 높이 32px 이 가장 선명합니다.
 3. **사용자 이미지**를 고르면 적용됩니다. 이미지를 바꾼 뒤에도 다시 고르면 새로 읽습니다.
-   읽지 못하면 이유를 알려 주고 기본 고양이로 돌아갑니다.
+   읽지 못하면 이유를 알려 주고 기본 강아지로 돌아갑니다.
 
-**메뉴 막대 표시**: 설정 → **메뉴 막대 표시**에서 고양이 옆에 보일 지표를 골라 켭니다 (기본은 모두 꺼짐).
+**메뉴 막대 표시**: 설정 → **메뉴 막대 표시**에서 러너 옆에 보일 지표를 골라 켭니다 (기본은 모두 꺼짐).
 
 | 항목 | 표시 예 |
 |---|---|
@@ -205,8 +205,8 @@ CPU 줄에는 온도 · 팬, GPU 줄에는 Renderer · Tiler 가 함께 나옵�
 네트워크 속도를 켜면 메뉴가 닫혀 있어도 네트워크를 1초마다 측정합니다 (가벼운 시스템 호출).
 
 **저전력 애니메이션**: 모니터가 하나일 때는 매 프레임 아이콘 이미지를 바꾸는 대신 Core Animation 레이어로
-고양이를 달리게 합니다 (메인 스레드는 1초에 한 번 속도만 조정). 메뉴 막대가 여러 화면에 보이는
-다중 모니터에서는 자동으로 기존 방식(이미지 교체)으로 바뀝니다. 고양이가 이상하게 보이면 기존 방식으로 고정할 수 있습니다:
+러너를 달리게 합니다 (메인 스레드는 1초에 한 번 속도만 조정). 메뉴 막대가 여러 화면에 보이는
+다중 모니터에서는 자동으로 기존 방식(이미지 교체)으로 바뀝니다. 러너가 이상하게 보이면 기존 방식으로 고정할 수 있습니다:
 
 ```sh
 defaults write local.runcat.rust legacyIconAnimation -bool true   # 기존 방식 고정
@@ -347,7 +347,7 @@ src/
   collector.rs     백그라운드 수집 루프 (원본 _stats_loop)
   controller.rs    메뉴바 아이콘·메뉴·타이머 (원본 MonitorApp), objc2 define_class
   appkit.rs        AppKit 호출을 모아 둔 얇은 래퍼 (msg_send!)
-  runner.rs        고양이 애니메이션 (Core Animation 레이어 / 이미지 교체)
+  runner.rs        러너 애니메이션 (Core Animation 레이어 / 이미지 교체)
   notify/          AI 사용량 · 고온 · 배터리 알림 판단 (공용)
     mac.rs         macOS 전달 (UserNotifications / osascript)
     windows.rs     Windows 전달 (토스트)
@@ -376,7 +376,7 @@ src/
                    claude_desktop.rs = Claude Desktop 토큰으로 조회 (Windows · macOS)
   metrics/
     gpu.rs smc.rs thermal.rs battery.rs disk.rs network.rs process.rs ollama.rs
-assets/            고양이 프레임 PNG, AppIcon.icns (원조 RunCat 의 고양이, Apache-2.0 — 출처 참고)
+assets/            AppIcon.icns · AppIcon.ico (직접 디자인, scripts/gen_app_icon.py)
   frames_dog/ frames_rabbit/ frames_turtle/
                    강아지 · 토끼 · 거북이 프레임 PNG (직접 디자인, scripts/gen_*_frames.py)
 scripts/bundle.sh  .app 번들 생성
@@ -384,7 +384,6 @@ scripts/bundle.sh  .app 번들 생성
 .github/workflows/release.yml  태그(v*) push 시 설치 파일 · zip 을 GitHub Release 에 올림
 installer/runcat.iss  Windows 설치 파일 (Inno Setup)
 THIRD_PARTY_NOTICES.txt  제3자 저작물 고지 (배포 파일에도 포함)
-third_party/RunCat/LICENSE.txt  RunCat 고양이 그림의 라이선스 (Apache-2.0)
 build.rs           Windows exe 아이콘 · 버전 정보 (assets/AppIcon.ico)
 ```
 
@@ -411,14 +410,11 @@ build.rs           Windows exe 아이콘 · 버전 정보 (assets/AppIcon.ico)
 - **원본 · 아이디어 제공:** [@stchun](https://github.com/stchun) 님의 [runcat_python](https://github.com/stchun/runcat_python)
   - 이 프로젝트는 위 Python 버전의 아이디어와 기능·구조를 원작자의 허락을 받아 Rust로 옮긴 것입니다.
   - 앱의 설정 창 아래쪽에서도 원본 프로젝트로 이동할 수 있습니다.
-- **고양이 그림:** 원조 [RunCat](https://kyome.io/runcat/index.html) — Takuto Nakamura ([@Kyome22](https://github.com/Kyome22)) 님,
-  [Kyome22/menubar_runcat](https://github.com/Kyome22/menubar_runcat) · [runcat-dev](https://github.com/runcat-dev) (Apache-2.0)
-  - `assets/frames/*.png`(고양이 애니메이션 프레임)와 앱 아이콘(`assets/AppIcon.icns`, `AppIcon.ico`)의 고양이는 RunCat 의 고양이입니다.
-    파일은 runcat_python 저장소에서 가져왔으며, 원조 파일과 크기 · 렌더링이 다릅니다.
-  - 라이선스 전문: [third_party/RunCat/LICENSE.txt](third_party/RunCat/LICENSE.txt), 고지: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) (배포 파일에도 들어 있습니다)
-  - 강아지 · 토끼 · 거북이 러너는 이 프로젝트에서 직접 그렸습니다.
+- **그림:** 강아지 · 토끼 · 거북이 러너와 앱 아이콘은 이 프로젝트에서 직접 그렸습니다.
+  - 0.3.10 까지는 원조 [RunCat](https://kyome.io/runcat/index.html)(Takuto Nakamura, [@Kyome22](https://github.com/Kyome22) 님)의
+    고양이 그림(Apache-2.0)을 썼으며, 지금은 들어 있지 않습니다. 고지: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)
 - **UI 참고:** [runcat-dev/RunCatNeo](https://github.com/runcat-dev/RunCatNeo) (Apache-2.0) — 항목별 아이콘 구성,
-  메뉴 막대 지표 표시, 레이어 기반 애니메이션 아이디어를 참고했습니다. 코드는 가져오지 않았습니다 (고양이 그림은 위 항목 참고).
+  메뉴 막대 지표 표시, 레이어 기반 애니메이션 아이디어를 참고했습니다. 코드는 가져오지 않았습니다.
 - **AI 서비스 표식:** Claude · Codex(OpenAI) · Cursor 로고는 각 회사의 상표입니다. 메뉴에서 서비스를 구분하는 용도로만
   모양을 단순화해 직접 그렸으며(`src/logos.rs`), 원본 로고 파일은 포함하지 않습니다.
 - **AI 사용량 API 참고:** [steipete/CodexBar](https://github.com/steipete/CodexBar) — Claude / Codex / Cursor 사용량 엔드포인트와 응답 형식 확인에 참고했습니다.
