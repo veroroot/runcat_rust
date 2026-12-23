@@ -1,6 +1,6 @@
 [package]
-name = "runcat"
-version = "0.3.10"
+name = "traypaws"
+version = "0.4.0"
 edition = "2021"
 # Windows 트레이(tray-icon 0.28)가 Rust 1.92+, 이후 쓸 egui 0.38 이 1.95+ 를 요구한다.
 # 툴체인은 rust-toolchain.toml 로 고정.
@@ -13,7 +13,7 @@ publish = false
 build = "build.rs"
 
 [[bin]]
-name = "runcat"
+name = "traypaws"
 path = "src/main.rs"
 
 # 작성 시점(2026-12) 최신 버전. 0.x 크레이트는 마이너 버전이 바뀌면 API 가 깨지므로 범위를 고정한다.

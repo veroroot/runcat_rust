@@ -164,6 +164,7 @@ fn runner_frames(kind: usize) -> (Vec<Pixmap>, Option<String>) {
     let pngs: &[&[u8]] = match kind {
         RUNNER_RABBIT => &RABBIT_PNGS,
         RUNNER_TURTLE => &TURTLE_PNGS,
+        RUNNER_PAW => &PAW_PNGS,
         RUNNER_CUSTOM => match load_custom_pngs(|b| Pixmap::decode_png(b).ok()) {
             Ok(frames) => return (frames, None),
             Err(e) => return (icons::decode(&DOG_PNGS), Some(e)),
@@ -276,7 +277,7 @@ impl App {
         let settings = plain(&mut actions, t("설정…", "Settings…"), Action::Settings);
         let copy = plain(&mut actions, t("상태 요약 복사", "Copy Status Summary"), Action::Copy);
         let taskmgr = plain(&mut actions, t("작업 관리자 열기", "Open Task Manager"), Action::TaskManager);
-        let quit = plain(&mut actions, t("RunCat 종료", "Quit RunCat"), Action::Quit);
+        let quit = plain(&mut actions, t("TrayPaws 종료", "Quit TrayPaws"), Action::Quit);
         menu.append_items(&[
             &dashboard,
             &settings,
@@ -304,7 +305,7 @@ impl App {
             .with_menu(Box::new(menu.clone()))
             // 왼쪽 클릭은 대시보드, 오른쪽 클릭은 메뉴
             .with_menu_on_left_click(false)
-            .with_tooltip("RunCat")
+            .with_tooltip("TrayPaws")
             .with_icon(icon)
             .build()
             .map_err(|e| e.to_string())?;
@@ -451,7 +452,7 @@ impl App {
     fn set_runner(&mut self, kind: usize) {
         let (frames, error) = runner_frames(kind);
         if let Some(e) = error {
-            sys::message_box(&e, "RunCat");
+            sys::message_box(&e, "TrayPaws");
             // 사용자 이미지를 읽지 못하면 강아지로 되돌린다.
             prefs::set_int(KEY_RUNNER, RUNNER_DEFAULT as i64);
         } else {
@@ -572,7 +573,7 @@ impl App {
                 if !sys::set_autostart(!sys::autostart_enabled()) {
                     sys::message_box(
                         t("자동 실행 설정을 바꾸지 못했습니다.", "Could not change the startup setting."),
-                        "RunCat",
+                        "TrayPaws",
                     );
                 }
             }
@@ -589,7 +590,7 @@ impl App {
                                 "{} is used by another program and could not be registered.",
                                 sys::HOTKEY_LABEL
                             ),
-                            "RunCat",
+                            "TrayPaws",
                         );
                     }
                 } else if self.hotkey {
@@ -635,7 +636,7 @@ impl App {
         prefs::set_string(crate::i18n::KEY_LANGUAGE, code);
         if sys::confirm(
             "언어는 다시 시작하면 적용됩니다. 지금 다시 시작할까요?\nThe language applies after a restart. Restart now?",
-            "RunCat",
+            "TrayPaws",
         ) {
             self.exit = Some(Exit::Relaunch);
         }
@@ -720,7 +721,7 @@ fn tooltip(s: &State) -> String {
     if !ai.is_empty() {
         lines.push(ai.join(" · "));
     }
-    let text = format!("RunCat\n{}", lines.join("\n"));
+    let text = format!("TrayPaws\n{}", lines.join("\n"));
     text.chars().take(127).collect()
 }
 

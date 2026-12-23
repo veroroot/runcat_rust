@@ -2,7 +2,7 @@
 //!
 //! 사용자가 자리를 비워도 시스템이 잠들지 않게 한다. 화면은 평소대로 꺼진다.
 //! 배터리 사용 중에 노트북 덮개를 닫으면 macOS 가 그래도 잠재운다.
-//! RunCat 이 종료되면(비정상 종료 포함) OS 가 단언을 자동으로 풀어 준다.
+//! TrayPaws 가 종료되면(비정상 종료 포함) OS 가 단언을 자동으로 풀어 준다.
 
 use crate::ffi::{cfstr, CFTypeRef};
 
@@ -25,7 +25,7 @@ pub struct SleepGuard(u32);
 impl SleepGuard {
     pub fn acquire() -> Option<Self> {
         let kind = cfstr("PreventUserIdleSystemSleep");
-        let name = cfstr("RunCat: prevent sleep");
+        let name = cfstr("TrayPaws: prevent sleep");
         let mut id = 0u32;
         // SAFETY: CFString 두 개는 호출 동안 살아 있고, id 는 유효한 출력 포인터.
         let rc = unsafe {

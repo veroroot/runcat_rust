@@ -4,7 +4,7 @@
 //! - 알림을 누르면 해당 서비스의 사용량 페이지를 연다.
 //! - CPU 고온 · 배터리 부족 알림도 같은 경로로 보낸다 (`SystemAlerts`).
 //! - 리셋 시각이 바뀌면(새 창) 다시 알릴 수 있게 초기화한다.
-//! - 이미 알린 기준은 파일에 저장해 RunCat 을 다시 켜도 같은 창에서 또 알리지 않는다.
+//! - 이미 알린 기준은 파일에 저장해 TrayPaws 를 다시 켜도 같은 창에서 또 알리지 않는다.
 //! - 전달: macOS 는 `mac.rs` (UserNotifications / osascript), Windows 는 `windows.rs` (토스트).
 
 use std::collections::HashMap;
@@ -74,14 +74,19 @@ pub(crate) fn same_window(a: Option<i64>, b: Option<i64>) -> bool {
 }
 
 /// 설정 · 기록 파일 위치
-/// - macOS: ~/Library/Application Support/RunCat-Rust/<name>
-/// - Windows: %APPDATA%\RunCat-Rust\<name>
+/// - macOS: ~/Library/Application Support/TrayPaws/<name>
+/// - Windows: %APPDATA%\TrayPaws\<name>
 pub fn support_path(name: &str) -> Option<PathBuf> {
+    Some(app_data_dir()?.join("TrayPaws").join(name))
+}
+
+/// 앱마다 폴더를 하나씩 두는 사용자별 데이터 폴더
+pub fn app_data_dir() -> Option<PathBuf> {
     #[cfg(windows)]
-    let dir = PathBuf::from(std::env::var_os("APPDATA")?).join("RunCat-Rust");
+    let dir = PathBuf::from(std::env::var_os("APPDATA")?);
     #[cfg(not(windows))]
-    let dir = PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/RunCat-Rust");
-    Some(dir.join(name))
+    let dir = PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support");
+    Some(dir)
 }
 
 impl AlertTracker {
@@ -257,9 +262,9 @@ pub fn send_test(shared: &Arc<Shared>) {
         s.notify_status = TaskStatus::Pending;
     }
     let worker = shared.clone();
-    let spawned = std::thread::Builder::new().name("runcat-test-alert".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("traypaws-test-alert".into()).spawn(move || {
         let sent = send_checked(&Alert {
-            title: crate::i18n::t("RunCat 테스트 알림", "RunCat test notification").into(),
+            title: crate::i18n::t("TrayPaws 테스트 알림", "TrayPaws test notification").into(),
             body: crate::i18n::t("알림이 정상으로 표시됩니다.", "Notifications are working.").into(),
             url: None,
         });

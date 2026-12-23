@@ -1,4 +1,4 @@
-//! RunCat (Rust) — 메뉴 막대(macOS) · 작업 표시줄 트레이(Windows) 리소스 모니터.
+//! TrayPaws — 메뉴 막대(macOS) · 작업 표시줄 트레이(Windows) 리소스 모니터.
 //!
 //! 구조
 //! - 공용: `state` · `ai/*` (AI 사용량) · `notify` (경고 판단) · `graph` · `logos` · `format` · `i18n` · `common`
@@ -9,7 +9,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(any(target_os = "macos", windows)))]
-compile_error!("runcat supports macOS and Windows only / runcat 은 macOS · Windows 전용입니다.");
+compile_error!("traypaws supports macOS and Windows only / traypaws 는 macOS · Windows 전용입니다.");
 
 // 공용 (Windows 는 아직 대시보드 · 그래프 등을 쓰지 않아 일부 항목이 쓰이지 않는다)
 #[cfg_attr(windows, allow(dead_code))]
@@ -24,6 +24,7 @@ mod i18n;
 mod logos;
 #[cfg_attr(windows, allow(dead_code))]
 mod metrics;
+mod migrate;
 #[cfg_attr(windows, allow(dead_code))]
 mod notify;
 #[cfg_attr(windows, allow(dead_code))]
@@ -84,8 +85,8 @@ enum InstanceLock {
 #[cfg(target_os = "macos")]
 /// 사용자별 임시 폴더($TMPDIR)의 잠금 파일로 중복 실행을 막는다.
 /// flock 은 프로세스가 종료(비정상 종료 포함)되면 OS 가 자동으로 해제한다.
-fn acquire_instance_lock() -> InstanceLock {
-    let path = std::env::temp_dir().join("runcat-rust.lock");
+fn acquire_instance_lock(name: &str) -> InstanceLock {
+    let path = std::env::temp_dir().join(name);
     let Ok(file) = OpenOptions::new().create(true).truncate(false).write(true).open(&path) else {
         return InstanceLock::Unavailable;
     };
@@ -101,22 +102,37 @@ fn acquire_instance_lock() -> InstanceLock {
 #[cfg(target_os = "macos")]
 fn main() {
     let mtm = MainThreadMarker::new().expect("must run on the main thread");
+    // 예전 이름(RunCat 0.3.x)의 잠금도 함께 잡아 두 앱이 동시에 뜨지 않게 한다.
+    let _instance_lock = acquire_instance_lock("traypaws.lock");
+    let _old_app_lock = acquire_instance_lock("runcat-rust.lock");
+    let running = matches!(_instance_lock, InstanceLock::AlreadyRunning);
+    let old_running = matches!(_old_app_lock, InstanceLock::AlreadyRunning);
+    if !running && !old_running {
+        migrate::run();
+    }
     i18n::init();
 
-    let _instance_lock = match acquire_instance_lock() {
-        InstanceLock::AlreadyRunning => {
-            eprintln!("runcat: already running");
-            let app = appkit::shared_app();
-            appkit::set_accessory_policy(&app);
-            appkit::show_alert(
-                &app,
-                crate::i18n::t("RunCat 이 이미 실행 중입니다.", "RunCat is already running."),
-                crate::i18n::t("메뉴 막대의 강아지 아이콘을 확인하세요.", "Look for the running dog icon in the menu bar."),
-            );
-            return;
-        }
-        lock => lock,
-    };
+    if running || old_running {
+        eprintln!("traypaws: already running");
+        let app = appkit::shared_app();
+        appkit::set_accessory_policy(&app);
+        let (title, text) = if running {
+            (
+                i18n::t("TrayPaws 가 이미 실행 중입니다.", "TrayPaws is already running."),
+                i18n::t("메뉴 막대의 러너 아이콘을 확인하세요.", "Look for the runner icon in the menu bar."),
+            )
+        } else {
+            (
+                i18n::t("예전 이름의 앱(RunCat)이 실행 중입니다.", "The app under its old name (RunCat) is running."),
+                i18n::t(
+                    "RunCat 이 TrayPaws 로 이름을 바꿨습니다. RunCat 을 종료하고 응용 프로그램 폴더에서 RunCat.app 을 지운 뒤 TrayPaws 를 다시 여세요. 설정은 그대로 옮겨집니다.",
+                    "RunCat is now called TrayPaws. Quit RunCat, delete RunCat.app from Applications, then open TrayPaws again. Your settings will be carried over.",
+                ),
+            )
+        };
+        appkit::show_alert(&app, title, text);
+        return;
+    }
     let shared = Arc::new(state::Shared::default());
     // AI 스레드가 첫 조회 결과를 내기 전에 경고 알림 설정을 반영해 둔다.
     controller::load_alert_settings(&shared);
@@ -124,7 +140,7 @@ fn main() {
     {
         let shared = shared.clone();
         thread::Builder::new()
-            .name("runcat-collector".into())
+            .name("traypaws-collector".into())
             .spawn(move || collector::run(shared))
             .expect("failed to spawn collector thread");
     }
@@ -132,7 +148,7 @@ fn main() {
     {
         let shared = shared.clone();
         thread::Builder::new()
-            .name("runcat-ai-usage".into())
+            .name("traypaws-ai-usage".into())
             .spawn(move || ai::run(shared))
             .expect("failed to spawn ai usage thread");
     }

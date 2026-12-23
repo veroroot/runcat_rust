@@ -1,8 +1,8 @@
-RunCat (Rust) - Third-Party Notices / 제3자 저작물 고지
+TrayPaws - Third-Party Notices / 제3자 저작물 고지
 https://github.com/veroroot/runcat_rust
 
-This project is not affiliated with or endorsed by the authors of the original RunCat.
-이 프로젝트는 원조 RunCat 의 제작자와 관련이 없으며, 보증이나 후원을 받지 않았습니다.
+This project was called "RunCat (Rust)" up to version 0.3.10. It is not affiliated with or endorsed by the authors of the original RunCat.
+이 프로젝트의 이름은 0.3.10 까지 "RunCat (Rust)" 였습니다. 원조 RunCat 의 제작자와 관련이 없으며, 보증이나 후원을 받지 않았습니다.
 
 
 1. runcat_python
@@ -15,9 +15,9 @@ author's permission.
   Source   : https://github.com/stchun/runcat_python
 
 
-The dog, rabbit and turtle runners and the app icon were drawn for this project
+The dog, rabbit, turtle and paw runners and the app icon were drawn for this project
 (scripts/gen_*.py).
-강아지 · 토끼 · 거북이 러너와 앱 아이콘은 이 프로젝트에서 직접 그렸습니다.
+강아지 · 토끼 · 거북이 · 발바닥 러너와 앱 아이콘은 이 프로젝트에서 직접 그렸습니다.
 
 Releases up to 0.3.10 used the RunCat cat by Takuto Nakamura (Kyome22), licensed
 under the Apache License 2.0. It is no longer included.

@@ -133,7 +133,7 @@ fn builtin_frames(pngs: &[&[u8]]) -> Vec<Id> {
 /// 콜백에서 패닉이 Objective-C 경계를 넘지 않도록 막는다 (원본 `_safe_callback`).
 fn guard(f: impl FnOnce()) {
     if catch_unwind(AssertUnwindSafe(f)).is_err() {
-        eprintln!("runcat: UI callback panicked; ignored");
+        eprintln!("traypaws: UI callback panicked; ignored");
     }
 }
 
@@ -483,7 +483,7 @@ define_class!(
     // SAFETY: NSObject 는 서브클래싱 제약이 없고, Drop 을 구현하지 않는다.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "RunCatRustController"]
+    #[name = "TrayPawsController"]
     #[ivars = Ivars]
     pub struct Controller;
 
@@ -749,7 +749,7 @@ impl Controller {
 
     fn setup(&self) {
         let iv = self.ivars();
-        let quit = appkit::new_action_item(crate::i18n::t("종료", "Quit RunCat"), sel!(quit:), "q", self.target());
+        let quit = appkit::new_action_item(crate::i18n::t("종료", "Quit TrayPaws"), sel!(quit:), "q", self.target());
         appkit::set_item_image(&quit, appkit::symbol("power").as_deref());
 
         // 설정 하위 메뉴
@@ -948,7 +948,7 @@ impl Controller {
         appkit::set_checked(&iv.update_check_item, self.shared().update_check.load(Ordering::Relaxed));
         self.refresh_alert_items();
         notify::init(appkit::running_from_app_bundle());
-        appkit::status_item_set_autosave_name(&iv.status_item, "RunCatRunner");
+        appkit::status_item_set_autosave_name(&iv.status_item, "TrayPawsRunner");
         // 저장된 러너 (사용자 이미지를 못 읽으면 조용히 강아지로; 시작 시 대화상자는 띄우지 않음)
         let saved = if appkit::defaults_has(KEY_RUNNER) {
             usize::try_from(appkit::defaults_int(KEY_RUNNER)).unwrap_or(RUNNER_DEFAULT)
@@ -1013,7 +1013,7 @@ impl Controller {
     /// 화면이 하나면 레이어 애니메이션(저전력), 여럿이면 이미지 교체 방식.
     fn apply_runner_mode(&self) {
         if let Some(runner) = &self.ivars().runner {
-            // 문제가 있으면 `defaults write local.runcat.rust legacyIconAnimation -bool true` 로 기존 방식 고정
+            // 문제가 있으면 `defaults write io.github.veroroot.traypaws legacyIconAnimation -bool true` 로 기존 방식 고정
             let legacy = appkit::defaults_bool(KEY_LEGACY_ANIMATION, false);
             runner.set_mode(if legacy || appkit::screen_count() > 1 { Mode::Image } else { Mode::Layer });
         }
@@ -1093,6 +1093,7 @@ impl Controller {
         let (shown, frames) = match kind {
             RUNNER_RABBIT => (RUNNER_RABBIT, builtin_frames(&RABBIT_PNGS)),
             RUNNER_TURTLE => (RUNNER_TURTLE, builtin_frames(&TURTLE_PNGS)),
+            RUNNER_PAW => (RUNNER_PAW, builtin_frames(&PAW_PNGS)),
             RUNNER_CUSTOM => match crate::runner::load_custom_frames(ICON_HEIGHT) {
                 Ok(f) => (RUNNER_CUSTOM, f),
                 Err(msg) => {
@@ -1207,7 +1208,7 @@ impl Controller {
         let app = appkit::shared_app();
         if appkit::confirm(
             &app,
-            "RunCat 을 다시 시작할까요? / Restart RunCat?",
+            "TrayPaws 를 다시 시작할까요? / Restart TrayPaws?",
             "언어는 다시 시작하면 적용됩니다.\nThe language applies after a restart.",
             "다시 시작 / Restart",
             "나중에 / Later",
@@ -1420,7 +1421,7 @@ impl Controller {
         match (any, slot.is_some()) {
             (true, false) => {
                 let item = appkit::new_status_item();
-                appkit::status_item_set_autosave_name(&item, "RunCatMetrics");
+                appkit::status_item_set_autosave_name(&item, "TrayPawsMetrics");
                 if let Some(button) = appkit::status_item_button(&item) {
                     *slot = Some((item, button));
                 }
@@ -1625,7 +1626,7 @@ impl Controller {
         appkit::set_hidden(item, false);
 
         if !appkit::running_from_app_bundle() {
-            appkit::set_title(item, &crate::tr!("{} (RunCat.app 으로 실행 시 사용 가능)", "{} (available when run as RunCat.app)", label_text));
+            appkit::set_title(item, &crate::tr!("{} (TrayPaws.app 으로 실행 시 사용 가능)", "{} (available when run as TrayPaws.app)", label_text));
             appkit::set_checked(item, false);
             appkit::set_enabled(item, false);
             return;

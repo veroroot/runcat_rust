@@ -1,4 +1,4 @@
-//! macOS 알림 전달: RunCat.app 으로 실행하면 UserNotifications, 그 외(cargo run)에는 osascript.
+//! macOS 알림 전달: TrayPaws.app 으로 실행하면 UserNotifications, 그 외(cargo run)에는 osascript.
 
 use std::process::Command;
 use std::sync::{mpsc, OnceLock};
@@ -23,7 +23,7 @@ define_class!(
     // SAFETY: NSObject 는 서브클래싱 제약이 없고, Drop 을 구현하지 않는다.
     // UserNotifications 가 임의의 스레드에서 호출하므로 MainThreadOnly 가 아니다.
     #[unsafe(super(NSObject))]
-    #[name = "RunCatRustNotificationDelegate"]
+    #[name = "TrayPawsNotificationDelegate"]
     struct NotificationDelegate;
 
     unsafe impl NSObjectProtocol for NotificationDelegate {}
@@ -119,16 +119,16 @@ pub fn send_checked(alert: &Alert) -> Result<(), String> {
             // UNAuthorizationStatusNotDetermined
             0 => {
                 return Err(crate::i18n::t(
-                    "아직 알림을 허용하지 않았습니다 (시스템 설정 → 알림 → RunCat)",
-                    "Not allowed yet (System Settings → Notifications → RunCat)",
+                    "아직 알림을 허용하지 않았습니다 (시스템 설정 → 알림 → TrayPaws)",
+                    "Not allowed yet (System Settings → Notifications → TrayPaws)",
                 )
                 .into())
             }
             // UNAuthorizationStatusDenied
             1 => {
                 return Err(crate::i18n::t(
-                    "알림이 꺼져 있습니다 (시스템 설정 → 알림 → RunCat)",
-                    "Notifications are off (System Settings → Notifications → RunCat)",
+                    "알림이 꺼져 있습니다 (시스템 설정 → 알림 → TrayPaws)",
+                    "Notifications are off (System Settings → Notifications → TrayPaws)",
                 )
                 .into())
             }
@@ -187,7 +187,7 @@ unsafe fn send_user_notification(alert: &Alert, done: Option<&Block<dyn Fn(*mut 
     if let Some(sound) = sound {
         let _: () = msg_send![&*content, setSound: &*sound];
     }
-    let id = format!("runcat-{}-{}", alert.title, crate::ai::time::now_unix());
+    let id = format!("traypaws-{}-{}", alert.title, crate::ai::time::now_unix());
     let request: Id = msg_send![
         class!(UNNotificationRequest),
         requestWithIdentifier: &*ns_string(&id),
@@ -204,7 +204,7 @@ fn applescript_quote(s: &str) -> String {
 
 fn send_osascript(alert: &Alert) -> bool {
     let script = format!(
-        "display notification {} with title \"RunCat\" subtitle {}",
+        "display notification {} with title \"TrayPaws\" subtitle {}",
         applescript_quote(&alert.body),
         applescript_quote(&alert.title)
     );

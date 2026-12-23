@@ -12,14 +12,14 @@ use tauri_winrt_notification::Toast;
 use super::Alert;
 use crate::i18n::t;
 
-/// 알림 센터에 "RunCat" 으로 보이는 앱 ID
-const APP_ID: &str = "RunCat.Rust";
+/// 알림 센터에 "TrayPaws" 로 보이는 앱 ID
+const APP_ID: &str = "TrayPaws";
 
 static REGISTER: Once = Once::new();
 
 fn register_app_id() {
     let key = format!("Software\\Classes\\AppUserModelId\\{APP_ID}");
-    crate::win::sys::reg_set_string(&key, "DisplayName", "RunCat");
+    crate::win::sys::reg_set_string(&key, "DisplayName", "TrayPaws");
 }
 
 /// 알림 보내기 (어느 스레드에서나 호출 가능).
@@ -41,7 +41,7 @@ pub fn send_checked(alert: &Alert) -> Result<(), String> {
 fn blocked_reason() -> Option<&'static str> {
     let setting = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID)).and_then(|n| n.Setting()).ok()?;
     if setting == NotificationSetting::DisabledForApplication {
-        Some(t("RunCat 알림이 꺼져 있습니다 (설정 → 시스템 → 알림)", "RunCat notifications are off (Settings → System → Notifications)"))
+        Some(t("TrayPaws 알림이 꺼져 있습니다 (설정 → 시스템 → 알림)", "TrayPaws notifications are off (Settings → System → Notifications)"))
     } else if setting == NotificationSetting::DisabledForUser {
         Some(t("Windows 알림이 꺼져 있습니다 (설정 → 시스템 → 알림)", "Windows notifications are off (Settings → System → Notifications)"))
     } else if setting == NotificationSetting::DisabledByGroupPolicy {

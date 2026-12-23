@@ -19,17 +19,34 @@ use crate::state::Shared;
 
 pub fn run() {
     sys::enable_dpi_awareness();
+    let instance = sys::single_instance();
+    if instance.is_ok() {
+        crate::migrate::run();
+    }
     crate::i18n::init();
 
-    let Some(guard) = sys::single_instance() else {
-        sys::message_box(
-            t(
-                "RunCat 이 이미 실행 중입니다.\n작업 표시줄 오른쪽 알림 영역(^)을 확인하세요.",
-                "RunCat is already running.\nLook in the notification area (^) on the taskbar.",
-            ),
-            "RunCat",
-        );
-        return;
+    let guard = match instance {
+        Ok(guard) => guard,
+        Err(sys::Running::ThisApp) => {
+            sys::message_box(
+                t(
+                    "TrayPaws 가 이미 실행 중입니다.\n작업 표시줄 오른쪽 알림 영역(^)을 확인하세요.",
+                    "TrayPaws is already running.\nLook in the notification area (^) on the taskbar.",
+                ),
+                "TrayPaws",
+            );
+            return;
+        }
+        Err(sys::Running::OldApp) => {
+            sys::message_box(
+                t(
+                    "예전 이름의 앱(RunCat)이 실행 중입니다.\nRunCat 이 TrayPaws 로 이름을 바꿨습니다. RunCat 을 종료한 뒤 TrayPaws 를 다시 실행하세요. 설정은 그대로 옮겨집니다.",
+                    "The app under its old name (RunCat) is running.\nRunCat is now called TrayPaws. Quit RunCat, then start TrayPaws again. Your settings will be carried over.",
+                ),
+                "TrayPaws",
+            );
+            return;
+        }
     };
 
     let shared = Arc::new(Shared::default());
@@ -38,14 +55,14 @@ pub fn run() {
     {
         let shared = shared.clone();
         thread::Builder::new()
-            .name("runcat-collector".into())
+            .name("traypaws-collector".into())
             .spawn(move || collector::run(shared))
             .expect("failed to spawn collector thread");
     }
     {
         let shared = shared.clone();
         thread::Builder::new()
-            .name("runcat-ai-usage".into())
+            .name("traypaws-ai-usage".into())
             .spawn(move || crate::ai::run(shared))
             .expect("failed to spawn ai usage thread");
     }
@@ -53,7 +70,7 @@ pub fn run() {
     let exit = match app::App::new(shared) {
         Ok(app) => app.run(),
         Err(e) => {
-            sys::message_box(&format!("RunCat: {e}"), "RunCat");
+            sys::message_box(&format!("TrayPaws: {e}"), "TrayPaws");
             return;
         }
     };

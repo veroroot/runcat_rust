@@ -1,4 +1,4 @@
-//! 설정 저장: %APPDATA%\RunCat-Rust\settings.json (macOS 의 NSUserDefaults 대신).
+//! 설정 저장: %APPDATA%\TrayPaws\settings.json (macOS 의 NSUserDefaults 대신).
 //! 키 이름은 macOS 와 같다 (`common::KEY_*`).
 
 use std::sync::{Mutex, MutexGuard, OnceLock};

@@ -6,7 +6,7 @@
 //!   { "five_hour": {"utilization": 42.0, "resets_at": "..."}, "seven_day": {...}, ... }
 //!
 //! Keychain 은 Apple 서명된 `/usr/bin/security` 로 읽는다. 처음 한 번 macOS 가 접근 허용을 묻는데,
-//! "항상 허용"을 누르면 RunCat 을 다시 빌드해도 다시 묻지 않는다 (앱 서명과 무관).
+//! "항상 허용"을 누르면 TrayPaws 를 다시 빌드해도 다시 묻지 않는다 (앱 서명과 무관).
 
 use std::path::PathBuf;
 #[cfg(target_os = "macos")]
@@ -30,7 +30,7 @@ const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 const PROFILE_URL: &str = "https://api.anthropic.com/api/oauth/profile";
 const BETA: &str = "oauth-2025-04-20";
 /// Keychain 접근이 거부되면 이 시간 동안 다시 묻지 않는다 (대화상자 반복 방지).
-/// 다시 시도하려면 RunCat 을 재시작하면 된다.
+/// 다시 시도하려면 TrayPaws 를 재시작하면 된다.
 /// 벽시계(unix 초) 기준: Instant 는 잠자기 동안 멈춰 실제로는 며칠씩 늘어날 수 있다.
 #[cfg(target_os = "macos")]
 pub(crate) const KEYCHAIN_BACKOFF_SECS: i64 = 24 * 60 * 60;

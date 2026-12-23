@@ -346,7 +346,7 @@ mod mac_impl {
         shared: Arc<Shared>,
         /// 키체인 비밀값에서 만든 AES 키. 실행 중 메모리에만 둔다 (허용 창을 매번 띄우지 않도록).
         key: Option<Vec<u8>>,
-        /// 키체인 접근이 거부되면 이 시각(unix 초)까지 다시 묻지 않는다. RunCat 을 다시 시작하면 다시 묻는다.
+        /// 키체인 접근이 거부되면 이 시각(unix 초)까지 다시 묻지 않는다. TrayPaws 를 다시 시작하면 다시 묻는다.
         keychain_blocked_until: Option<i64>,
         /// 마지막으로 키체인을 읽은 시각 (unix 초). 복호화가 계속 실패해도 키체인은 1시간에 한 번만 다시 읽는다.
         key_loaded_at: Option<i64>,
@@ -401,8 +401,8 @@ mod mac_impl {
             let denied = || {
                 FetchError::Auth(
                     crate::i18n::t(
-                        "키체인 접근이 거부됨 — RunCat 을 다시 시작하면 다시 묻습니다",
-                        "Keychain access denied — restart RunCat to be asked again",
+                        "키체인 접근이 거부됨 — TrayPaws 를 다시 시작하면 다시 묻습니다",
+                        "Keychain access denied — restart TrayPaws to be asked again",
                     )
                     .into(),
                 )
