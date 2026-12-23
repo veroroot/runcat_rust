@@ -21,7 +21,7 @@ use crate::common::*;
 use crate::format::{rate, thousands};
 use crate::i18n::t;
 use crate::notify;
-use crate::state::{AiStatus, Shared, State};
+use crate::state::{AiStatus, Shared, State, TaskStatus};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -279,6 +279,15 @@ impl eframe::App for UiApp<'_> {
 }
 
 // ── 대시보드 ────────────────────────────────────────────────────────────
+
+/// 설정 창 버튼 아래의 결과 문구. 실패는 주황으로 보여 준다.
+fn task_status(ui: &mut egui::Ui, status: &TaskStatus) {
+    let (text, failed) = status.text();
+    if !text.is_empty() {
+        let text = RichText::new(text).small();
+        ui.label(if failed { text.color(WARN) } else { text.weak() });
+    }
+}
 
 fn load_color(pct: f64, normal: Color32) -> Color32 {
     if pct >= 85.0 {
@@ -592,6 +601,15 @@ impl UiApp<'_> {
             if ui.checkbox(&mut update_check, t("새 버전 확인 (하루 1번, GitHub 릴리스)", "Check for updates (daily, GitHub releases)")).changed() {
                 self.send(&ctx, Action::UpdateCheck);
             }
+            let (update_status, notify_status) = {
+                let s = self.shared.lock();
+                (s.update_status.clone(), s.notify_status.clone())
+            };
+            if ui.button(t("지금 확인", "Check now")).clicked() {
+                ai::update::check_now(&self.shared);
+                ctx.request_repaint_after(Duration::from_millis(150));
+            }
+            task_status(ui, &update_status);
             let saved = prefs::get_string(crate::i18n::KEY_LANGUAGE);
             let current = LANGUAGES.iter().position(|l| l.0 == saved.as_deref()).unwrap_or(0);
             let mut lang = current;
@@ -690,6 +708,11 @@ impl UiApp<'_> {
             if ui.checkbox(&mut sys_alerts, t("배터리 부족 알림 (20% · 10%)", "Low battery alerts (20% · 10%)")).changed() {
                 self.send(&ctx, Action::SysAlerts);
             }
+            if ui.button(t("테스트 알림 보내기", "Send test notification")).clicked() {
+                notify::send_test(&self.shared);
+                ctx.request_repaint_after(Duration::from_millis(150));
+            }
+            task_status(ui, &notify_status);
 
             ui.add_space(12.0);
             ui.heading(t("Claude Desktop", "Claude Desktop"));

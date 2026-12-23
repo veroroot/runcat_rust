@@ -9,9 +9,10 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::ai::time::reset_in;
-use crate::state::ProviderUsage;
+use crate::state::{ProviderUsage, Shared, TaskStatus};
 
 /// 사용량 경고 기준 선택지: (메뉴 제목, 기준 %). 0번이 기본값.
 pub const ALERT_PRESETS: [(&str, &[f64]); 4] = [
@@ -239,12 +240,44 @@ impl SystemAlerts {
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
-pub use mac::{init, send};
+pub use mac::{init, send, send_checked};
 
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use self::windows::send;
+pub use self::windows::{send, send_checked};
+
+/// 설정 창의 "테스트 알림 보내기". OS 응답을 기다릴 수 있어 따로 스레드에서 보낸다.
+pub fn send_test(shared: &Arc<Shared>) {
+    {
+        let mut s = shared.lock();
+        if s.notify_status == TaskStatus::Pending {
+            return;
+        }
+        s.notify_status = TaskStatus::Pending;
+    }
+    let worker = shared.clone();
+    let spawned = std::thread::Builder::new().name("runcat-test-alert".into()).spawn(move || {
+        let sent = send_checked(&Alert {
+            title: crate::i18n::t("RunCat 테스트 알림", "RunCat test notification").into(),
+            body: crate::i18n::t("알림이 정상으로 표시됩니다.", "Notifications are working.").into(),
+            url: None,
+        });
+        worker.lock().notify_status = match sent {
+            Ok(()) => TaskStatus::Done(
+                crate::i18n::t(
+                    "보냈습니다. 안 보이면 방해 금지와 알림 센터를 확인하세요.",
+                    "Sent. Not visible? Check Do Not Disturb and Notification Center.",
+                )
+                .into(),
+            ),
+            Err(reason) => TaskStatus::Failed(reason),
+        };
+    });
+    if let Err(e) = spawned {
+        shared.lock().notify_status = TaskStatus::Failed(e.to_string());
+    }
+}
 
 #[cfg(test)]
 mod tests {

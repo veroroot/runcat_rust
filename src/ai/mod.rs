@@ -259,6 +259,7 @@ pub fn run(shared: Arc<Shared>) {
             slots
             .iter()
             .map(|s| s.next_at.saturating_duration_since(now))
+            .chain(updates.secs_until_due().map(Duration::from_secs))
             .min()
             .unwrap_or(OK_INTERVAL)
             .clamp(Duration::from_secs(1), OK_INTERVAL)
