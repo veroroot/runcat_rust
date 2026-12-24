@@ -1,5 +1,5 @@
 TrayPaws - Third-Party Notices / 제3자 저작물 고지
-https://github.com/veroroot/runcat_rust
+https://github.com/veroroot/traypaws
 
 This project was called "RunCat (Rust)" up to version 0.3.10. It is not affiliated with or endorsed by the authors of the original RunCat.
 이 프로젝트의 이름은 0.3.10 까지 "RunCat (Rust)" 였습니다. 원조 RunCat 의 제작자와 관련이 없으며, 보증이나 후원을 받지 않았습니다.

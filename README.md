@@ -108,7 +108,7 @@ Python 버전과 기능은 같고, 런타임·인터프리터 없이 **단일 �
 ## 빌드
 
 ```bash
-cd runcat_rust
+cd traypaws
 cargo run --release            # 개발용: 바로 실행 (터미널에 붙어서 동작, Ctrl+C 로 종료)
 
 ./scripts/bundle.sh            # target/release/TrayPaws.app 생성
@@ -119,7 +119,7 @@ cargo run --release            # 개발용: 바로 실행 (터미널에 붙어�
 
 ### 1. 설치 (`/Applications`로 이동)
 
-**빌드된 앱 받기**: [Releases](https://github.com/veroroot/runcat_rust/releases) 의 `TrayPaws-x.y.z-macos-universal.zip` 을 풀어
+**빌드된 앱 받기**: [Releases](https://github.com/veroroot/traypaws/releases) 의 `TrayPaws-x.y.z-macos-universal.zip` 을 풀어
 `TrayPaws.app` 을 `/Applications` 로 옮깁니다. Apple 공증을 받지 않은 앱이라 처음 열 때
 "Apple은 TrayPaws에 악성 코드가 없음을 확인할 수 없습니다" 경고가 뜹니다. 아래 중 하나를 한 번 하세요
 (macOS 15 Sequoia 부터는 우클릭 → 열기로 넘어갈 수 없습니다). 새 버전을 받을 때마다 다시 해야 합니다.
@@ -131,7 +131,7 @@ cargo run --release            # 개발용: 바로 실행 (터미널에 붙어�
 **직접 빌드:**
 
 ```bash
-cd runcat_rust
+cd traypaws
 ./scripts/bundle.sh                          # TrayPaws.app 생성
 pkill -x TrayPaws || true                    # 실행 중인 TrayPaws 종료 (없으면 무시)
 rm -rf /Applications/TrayPaws.app            # 이전 버전 제거 (처음 설치면 무시됨)
@@ -238,7 +238,7 @@ defaults delete io.github.veroroot.traypaws legacyIconAnimation             # �
 릴리스 파일로 설치했다면 새 `TrayPaws.app` 으로 교체하면 됩니다. 소스로 빌드했다면:
 
 ```bash
-cd runcat_rust
+cd traypaws
 git pull
 ./scripts/bundle.sh
 pkill -x TrayPaws || true
@@ -292,7 +292,7 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 
 ### 받기 · 빌드
 
-- **설치 파일 (권장)**: [Releases](https://github.com/veroroot/runcat_rust/releases) 의 `TrayPaws-Setup-x.y.z.exe`.
+- **설치 파일 (권장)**: [Releases](https://github.com/veroroot/traypaws/releases) 의 `TrayPaws-Setup-x.y.z.exe`.
   관리자 권한 없이 `%LOCALAPPDATA%\Programs\TrayPaws` 에 설치되고, 시작 메뉴 바로가기 · Windows 시작 시 자동 실행 선택 ·
   제어판 제거가 들어 있습니다. 새 버전 설치 파일을 실행하면 실행 중인 TrayPaws 를 끄고 덮어씁니다.
   설치 없이 쓰려면 `TrayPaws-x.y.z-windows-x64.zip` 의 `traypaws.exe`.
@@ -301,7 +301,7 @@ Windows 10/11 (x64) 에서 작업 표시줄 오른쪽 알림 영역(트레이)�
 - **개발 중인 빌드**: GitHub 저장소 → Actions → 최근 CI 실행 → Artifacts 의 `traypaws-windows-x64`.
 - **직접 빌드**: [rustup](https://rustup.rs) 과 Visual Studio Build Tools (C++ 빌드 도구) 를 설치한 뒤
   ```powershell
-  cd runcat_rust
+  cd traypaws
   cargo build --release          # target\release\traypaws.exe
   ```
 - `traypaws.exe` 를 원하는 폴더(예: `%LOCALAPPDATA%\Programs\TrayPaws`)에 두고 실행합니다.
