@@ -67,7 +67,7 @@ jobs:
           function RunValue($name) { (Get-ItemProperty $run -ErrorAction SilentlyContinue).$name }
           $old = "$env:LOCALAPPDATA\Programs\RunCat"
           $new = "$env:LOCALAPPDATA\Programs\TrayPaws"
-          gh release download v0.3.10 -R veroroot/runcat_rust -p 'RunCat-Setup-0.3.10.exe' -D old
+          gh release download v0.3.10 -R veroroot/traypaws -p 'RunCat-Setup-0.3.10.exe' -D old
           $newSetup = (Get-ChildItem dist\TrayPaws-Setup-*.exe).FullName
 
           # 1) 자동 실행을 켜 둔 경우
