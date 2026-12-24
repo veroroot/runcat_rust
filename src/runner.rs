@@ -1,6 +1,6 @@
-//! 메뉴 막대 고양이 애니메이션.
+//! 메뉴 막대 러너 애니메이션.
 //!
-//! 러너 이미지는 기본 고양이 또는 사용자가 넣은 PNG (`load_custom_frames`).
+//! 러너 이미지는 내장 러너 또는 사용자가 넣은 PNG (`load_custom_frames`).
 //!
 //! 두 가지 방식을 화면 수에 따라 자동으로 고른다 (RunCatNeo 의 RunnerLayer 방식 참고).
 //!
@@ -30,7 +30,7 @@ pub struct Runner {
     placeholder: RefCell<Id>,
     icon_size: Cell<Size>,
     mode: Cell<Option<Mode>>,
-    /// 레이어 모드: 색을 칠하는 컨테이너 레이어와, 고양이 모양(알파)으로 가리는 마스크 레이어
+    /// 레이어 모드: 색을 칠하는 컨테이너 레이어와, 러너 모양(알파)으로 가리는 마스크 레이어
     tint_layer: Id,
     mask_layer: Id,
     dark: Cell<Option<bool>>,
@@ -46,7 +46,7 @@ fn frames_size(frames: &[Id]) -> Size {
 }
 
 impl Runner {
-    /// 러너 이미지를 바꾼다 (사용자 이미지 ↔ 기본 고양이). 현재 모드를 유지한 채 다시 시작한다.
+    /// 러너 이미지를 바꾼다 (사용자 이미지 ↔ 내장 러너). 현재 모드를 유지한 채 다시 시작한다.
     pub fn set_frames(&self, frames: Vec<Id>) {
         if frames.is_empty() {
             return;

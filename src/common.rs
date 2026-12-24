@@ -15,6 +15,7 @@ pub const KEY_HOTKEY: &str = "globalHotkey";
 pub const KEY_DASHBOARD: &str = "dashboard";
 
 /// 이 프로젝트와, 아이디어 · 원본을 제공한 stchun 님의 Python 버전 (설정 창 아래쪽 · 새 버전 확인)
+/// 저장소 이름을 바꾸기 전 주소. 바꾼 뒤에도 웹 주소는 새 이름으로 넘어가므로 두 경우 모두 열린다.
 pub const APP_REPO_URL: &str = "https://github.com/veroroot/runcat_rust";
 pub const ORIGINAL_REPO_URL: &str = "https://github.com/stchun/runcat_python";
 pub const ORIGINAL_CREDIT_KO: &str = "아이디어 · 원본: stchun / runcat_python";
@@ -75,22 +76,16 @@ The first time, macOS asks for access to the \"Claude Safe Storage\" keychain it
 pub const KEY_CUSTOM_RUNNER_LEGACY: &str = "customRunner";
 pub const KEY_RUNNER: &str = "runnerKind";
 
-/// 기본 러너 프레임 (PNG, 템플릿: 모양만 쓰고 색은 메뉴 막대 · 작업 표시줄에 맞춘다)
-pub const CAT_PNGS: [&[u8]; 5] = [
-    include_bytes!("../assets/frames/frame_0.png"),
-    include_bytes!("../assets/frames/frame_1.png"),
-    include_bytes!("../assets/frames/frame_2.png"),
-    include_bytes!("../assets/frames/frame_3.png"),
-    include_bytes!("../assets/frames/frame_4.png"),
-];
-
-/// 직접 디자인한 강아지 (scripts/gen_dog_frames.py 로 생성)
-pub const DOG_PNGS: [&[u8]; 5] = [
+/// 내장 러너 프레임 (PNG, 템플릿: 모양만 쓰고 색은 메뉴 막대 · 작업 표시줄에 맞춘다)
+///
+/// 기본 러너인 강아지 (scripts/gen_dog_frames.py 로 생성)
+pub const DOG_PNGS: [&[u8]; 6] = [
     include_bytes!("../assets/frames_dog/frame_0.png"),
     include_bytes!("../assets/frames_dog/frame_1.png"),
     include_bytes!("../assets/frames_dog/frame_2.png"),
     include_bytes!("../assets/frames_dog/frame_3.png"),
     include_bytes!("../assets/frames_dog/frame_4.png"),
+    include_bytes!("../assets/frames_dog/frame_5.png"),
 ];
 
 /// 직접 디자인한 토끼 (scripts/gen_rabbit_frames.py)
@@ -111,18 +106,30 @@ pub const TURTLE_PNGS: [&[u8]; 5] = [
     include_bytes!("../assets/frames_turtle/frame_4.png"),
 ];
 
+/// 발바닥 (scripts/gen_paw_frames.py). 정사각형이라 Windows 트레이에서 가장 크게 보인다.
+pub const PAW_PNGS: [&[u8]; 6] = [
+    include_bytes!("../assets/frames_paw/frame_0.png"),
+    include_bytes!("../assets/frames_paw/frame_1.png"),
+    include_bytes!("../assets/frames_paw/frame_2.png"),
+    include_bytes!("../assets/frames_paw/frame_3.png"),
+    include_bytes!("../assets/frames_paw/frame_4.png"),
+    include_bytes!("../assets/frames_paw/frame_5.png"),
+];
+
 /// 러너 종류 = 저장값 = 메뉴 항목 tag. 저장값이 바뀌지 않도록 새 러너는 뒤에 번호를 붙인다.
-pub const RUNNER_CAT: usize = 0;
+/// 0 은 0.3.x 의 고양이였다: 저장된 0 은 모르는 값처럼 기본 러너로 읽으며, 다시 쓰지 않는다.
 pub const RUNNER_DOG: usize = 1;
 pub const RUNNER_CUSTOM: usize = 2;
 pub const RUNNER_RABBIT: usize = 3;
 pub const RUNNER_TURTLE: usize = 4;
+pub const RUNNER_PAW: usize = 5;
+pub const RUNNER_DEFAULT: usize = RUNNER_DOG;
 /// 메뉴에 보이는 순서: (종류, 제목)
 pub const RUNNER_MENU: [(usize, &str, &str); 5] = [
-    (RUNNER_CAT, "고양이 (기본)", "Cat (default)"),
-    (RUNNER_DOG, "강아지", "Dog"),
+    (RUNNER_DOG, "강아지 (기본)", "Dog (default)"),
     (RUNNER_RABBIT, "토끼", "Rabbit"),
     (RUNNER_TURTLE, "거북이", "Turtle"),
+    (RUNNER_PAW, "발바닥", "Paw"),
     (RUNNER_CUSTOM, "사용자 이미지", "Custom Images"),
 ];
 
@@ -147,7 +154,7 @@ pub fn status_tint(s: &State) -> Option<(f64, f64, f64)> {
 
 /// 클립보드용 상태 요약
 pub fn summary_text(s: &State) -> String {
-    let mut out = vec![crate::tr!("RunCat 상태 · {}", "RunCat status · {}", ai::time::local_clock(ai::time::now_unix()))];
+    let mut out = vec![crate::tr!("TrayPaws 상태 · {}", "TrayPaws status · {}", ai::time::local_clock(ai::time::now_unix()))];
     out.push(crate::tr!("CPU {:.0}% · GPU {:.0}% · 메모리 {:.0}%", "CPU {:.0}% · GPU {:.0}% · Memory {:.0}%", s.cpu, s.gpu.device, s.mem));
     if s.thermal.cpu_temp > 0.0 {
         out.push(crate::tr!("CPU 온도 {:.0}°C", "CPU temperature {:.0}°C", s.thermal.cpu_temp));
@@ -208,7 +215,7 @@ pub const CUSTOM_MAX_FRAMES: usize = 30;
 pub const CUSTOM_MAX_BYTES: u64 = 512 * 1024;
 
 pub const CUSTOM_README: &str = "\
-RunCat 사용자 러너 이미지 / RunCat custom runner images
+TrayPaws 사용자 러너 이미지 / TrayPaws custom runner images
 
 [한국어]
 이 폴더에 애니메이션 프레임 PNG 를 넣고, 메뉴 → 빠른 설정 → 러너 모양 → 사용자 이미지 를 고르세요.

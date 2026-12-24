@@ -17,7 +17,8 @@ use crate::common::APP_REPO_URL;
 use crate::notify::{self, Alert};
 use crate::state::{Shared, TaskStatus};
 
-const LATEST_URL: &str = "https://api.github.com/repos/veroroot/runcat_rust/releases/latest";
+/// 저장소 번호로 조회한다: 저장소 이름이 바뀌면 이름 주소는 301 을 돌려주는데, `http` 는 리다이렉트를 따라가지 않는다.
+const LATEST_URL: &str = "https://api.github.com/repositories/1501390355/releases/latest";
 /// 시작 후 첫 확인까지 (다른 조회와 겹치지 않게)
 const FIRST_DELAY_SECS: i64 = 60;
 const INTERVAL_SECS: i64 = 24 * 60 * 60;
@@ -182,7 +183,7 @@ impl Checker {
         }
         let Some(version) = newer.filter(|v| alert && self.notified.as_deref() != Some(v.as_str())) else { return };
         let sent = send(&Alert {
-            title: crate::tr!("RunCat 새 버전 v{version}", "RunCat v{version} is available"),
+            title: crate::tr!("TrayPaws 새 버전 v{version}", "TrayPaws v{version} is available"),
             body: crate::tr!(
                 "지금 버전은 v{}. 누르면 다운로드 페이지가 열립니다.",
                 "You have v{}. Click to open the download page.",

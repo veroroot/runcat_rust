@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn dpapi_round_trip() {
         use windows_sys::Win32::Security::Cryptography::CryptProtectData;
-        let secret = b"runcat dpapi test";
+        let secret = b"traypaws dpapi test";
         // SAFETY: 입력은 secret, 출력 blob 은 LocalFree 로 해제한다.
         let wrapped = unsafe {
             let input = CRYPT_INTEGER_BLOB { cbData: secret.len() as u32, pbData: secret.as_ptr() as *mut u8 };

@@ -36,8 +36,8 @@ mod tests {
 
     #[test]
     fn renders_square_icon() {
-        let frames = decode(&crate::common::CAT_PNGS);
-        assert_eq!(frames.len(), 5);
+        let frames = decode(&crate::common::DOG_PNGS);
+        assert_eq!(frames.len(), 6);
         let icon = render(&frames[0], 32, (255, 255, 255)).unwrap();
         assert_eq!(icon.rgba.len(), 32 * 32 * 4);
         assert!(icon.rgba.chunks(4).any(|p| p[3] > 0));

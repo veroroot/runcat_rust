@@ -121,9 +121,9 @@ fn ai_logo(provider: &str) -> Option<Id> {
     appkit::image_from_png(&png, Some(Size { width: 16.0, height: 16.0 }), None, template)
 }
 
-/// 기본 고양이 프레임
+/// 기본 러너(강아지) 프레임
 fn default_frames() -> Vec<Id> {
-    builtin_frames(&CAT_PNGS)
+    builtin_frames(&DOG_PNGS)
 }
 
 fn builtin_frames(pngs: &[&[u8]]) -> Vec<Id> {
@@ -133,7 +133,7 @@ fn builtin_frames(pngs: &[&[u8]]) -> Vec<Id> {
 /// 콜백에서 패닉이 Objective-C 경계를 넘지 않도록 막는다 (원본 `_safe_callback`).
 fn guard(f: impl FnOnce()) {
     if catch_unwind(AssertUnwindSafe(f)).is_err() {
-        eprintln!("runcat: UI callback panicked; ignored");
+        eprintln!("traypaws: UI callback panicked; ignored");
     }
 }
 
@@ -428,7 +428,7 @@ pub struct Ivars {
     shared: Arc<Shared>,
     status_item: Id,
     menu: Id,
-    /// 고양이 애니메이션 (상태 항목 버튼이 없으면 None)
+    /// 러너 애니메이션 (상태 항목 버튼이 없으면 None)
     runner: Option<Runner>,
     anim_interval: Cell<f64>,
     anim_timer: RefCell<Option<Id>>,
@@ -449,7 +449,7 @@ pub struct Ivars {
     update_check_item: Id,
     /// "새 버전 — 다운로드…" (새 버전이 있을 때만 보임)
     update_item: Id,
-    /// 러너 모양: [기본 고양이, 사용자 이미지]
+    /// 러너 모양: [기본 강아지, 사용자 이미지]
     /// 러너 메뉴 항목 (RUNNER_MENU 순서)
     runner_items: Vec<Id>,
     status_color_item: Id,
@@ -483,7 +483,7 @@ define_class!(
     // SAFETY: NSObject 는 서브클래싱 제약이 없고, Drop 을 구현하지 않는다.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "RunCatRustController"]
+    #[name = "TrayPawsController"]
     #[ivars = Ivars]
     pub struct Controller;
 
@@ -558,7 +558,7 @@ define_class!(
 
         #[unsafe(method(selectRunner:))]
         fn on_select_runner(&self, sender: &AnyObject) {
-            guard(|| self.select_runner(usize::try_from(appkit::item_tag(sender)).unwrap_or(RUNNER_CAT), true));
+            guard(|| self.select_runner(usize::try_from(appkit::item_tag(sender)).unwrap_or(RUNNER_DEFAULT), true));
         }
 
         #[unsafe(method(openOriginalProject:))]
@@ -586,7 +586,7 @@ define_class!(
         fn on_settings_runner(&self, sender: &AnyObject) {
             guard(|| {
                 let idx = usize::try_from(appkit::popup_selected(sender)).unwrap_or(0);
-                let kind = RUNNER_MENU.get(idx).map_or(RUNNER_CAT, |r| r.0);
+                let kind = RUNNER_MENU.get(idx).map_or(RUNNER_DEFAULT, |r| r.0);
                 self.select_runner(kind, true);
             });
         }
@@ -749,7 +749,7 @@ impl Controller {
 
     fn setup(&self) {
         let iv = self.ivars();
-        let quit = appkit::new_action_item(crate::i18n::t("종료", "Quit RunCat"), sel!(quit:), "q", self.target());
+        let quit = appkit::new_action_item(crate::i18n::t("종료", "Quit TrayPaws"), sel!(quit:), "q", self.target());
         appkit::set_item_image(&quit, appkit::symbol("power").as_deref());
 
         // 설정 하위 메뉴
@@ -948,14 +948,14 @@ impl Controller {
         appkit::set_checked(&iv.update_check_item, self.shared().update_check.load(Ordering::Relaxed));
         self.refresh_alert_items();
         notify::init(appkit::running_from_app_bundle());
-        appkit::status_item_set_autosave_name(&iv.status_item, "RunCatRunner");
-        // 저장된 러너 (사용자 이미지를 못 읽으면 조용히 고양이로; 시작 시 대화상자는 띄우지 않음)
+        appkit::status_item_set_autosave_name(&iv.status_item, "TrayPawsRunner");
+        // 저장된 러너 (사용자 이미지를 못 읽으면 조용히 강아지로; 시작 시 대화상자는 띄우지 않음)
         let saved = if appkit::defaults_has(KEY_RUNNER) {
-            usize::try_from(appkit::defaults_int(KEY_RUNNER)).unwrap_or(RUNNER_CAT)
+            usize::try_from(appkit::defaults_int(KEY_RUNNER)).unwrap_or(RUNNER_DEFAULT)
         } else if appkit::defaults_bool(KEY_CUSTOM_RUNNER_LEGACY, false) {
             RUNNER_CUSTOM
         } else {
-            RUNNER_CAT
+            RUNNER_DEFAULT
         };
         self.select_runner(saved, false);
         let legacy = appkit::defaults_bool(KEY_METRICS_BAR_LEGACY, false);
@@ -1013,7 +1013,7 @@ impl Controller {
     /// 화면이 하나면 레이어 애니메이션(저전력), 여럿이면 이미지 교체 방식.
     fn apply_runner_mode(&self) {
         if let Some(runner) = &self.ivars().runner {
-            // 문제가 있으면 `defaults write local.runcat.rust legacyIconAnimation -bool true` 로 기존 방식 고정
+            // 문제가 있으면 `defaults write io.github.veroroot.traypaws legacyIconAnimation -bool true` 로 기존 방식 고정
             let legacy = appkit::defaults_bool(KEY_LEGACY_ANIMATION, false);
             runner.set_mode(if legacy || appkit::screen_count() > 1 { Mode::Image } else { Mode::Layer });
         }
@@ -1086,14 +1086,14 @@ impl Controller {
         }
     }
 
-    /// 러너 모양 선택. 사용자 이미지를 읽지 못하면 고양이로 돌아간다.
+    /// 러너 모양 선택. 사용자 이미지를 읽지 못하면 강아지로 돌아간다.
     /// `interactive`: 메뉴에서 고른 경우 — 실패 이유를 대화상자로 알려 주고 선택을 저장한다.
     fn select_runner(&self, kind: usize, interactive: bool) {
         let iv = self.ivars();
         let (shown, frames) = match kind {
-            RUNNER_DOG => (RUNNER_DOG, builtin_frames(&DOG_PNGS)),
             RUNNER_RABBIT => (RUNNER_RABBIT, builtin_frames(&RABBIT_PNGS)),
             RUNNER_TURTLE => (RUNNER_TURTLE, builtin_frames(&TURTLE_PNGS)),
+            RUNNER_PAW => (RUNNER_PAW, builtin_frames(&PAW_PNGS)),
             RUNNER_CUSTOM => match crate::runner::load_custom_frames(ICON_HEIGHT) {
                 Ok(f) => (RUNNER_CUSTOM, f),
                 Err(msg) => {
@@ -1101,10 +1101,10 @@ impl Controller {
                         let app = appkit::shared_app();
                         appkit::show_alert(&app, crate::i18n::t("사용자 이미지를 불러오지 못했습니다.", "Could not load custom images."), &msg);
                     }
-                    (RUNNER_CAT, default_frames())
+                    (RUNNER_DEFAULT, default_frames())
                 }
             },
-            _ => (RUNNER_CAT, default_frames()),
+            _ => (RUNNER_DEFAULT, default_frames()),
         };
         if let Some(r) = &iv.runner {
             r.set_frames(frames);
@@ -1172,9 +1172,9 @@ impl Controller {
         let Some(w) = window.as_ref() else { return };
         let login = appkit::login_item_status();
         let saved_runner = if appkit::defaults_has(KEY_RUNNER) {
-            usize::try_from(appkit::defaults_int(KEY_RUNNER)).unwrap_or(RUNNER_CAT)
+            usize::try_from(appkit::defaults_int(KEY_RUNNER)).unwrap_or(RUNNER_DEFAULT)
         } else {
-            RUNNER_CAT
+            RUNNER_DEFAULT
         };
         let values = crate::settings::Values {
             login_available: login != S::Unsupported && appkit::running_from_app_bundle(),
@@ -1208,7 +1208,7 @@ impl Controller {
         let app = appkit::shared_app();
         if appkit::confirm(
             &app,
-            "RunCat 을 다시 시작할까요? / Restart RunCat?",
+            "TrayPaws 를 다시 시작할까요? / Restart TrayPaws?",
             "언어는 다시 시작하면 적용됩니다.\nThe language applies after a restart.",
             "다시 시작 / Restart",
             "나중에 / Later",
@@ -1421,7 +1421,7 @@ impl Controller {
         match (any, slot.is_some()) {
             (true, false) => {
                 let item = appkit::new_status_item();
-                appkit::status_item_set_autosave_name(&item, "RunCatMetrics");
+                appkit::status_item_set_autosave_name(&item, "TrayPawsMetrics");
                 if let Some(button) = appkit::status_item_button(&item) {
                     *slot = Some((item, button));
                 }
@@ -1626,7 +1626,7 @@ impl Controller {
         appkit::set_hidden(item, false);
 
         if !appkit::running_from_app_bundle() {
-            appkit::set_title(item, &crate::tr!("{} (RunCat.app 으로 실행 시 사용 가능)", "{} (available when run as RunCat.app)", label_text));
+            appkit::set_title(item, &crate::tr!("{} (TrayPaws.app 으로 실행 시 사용 가능)", "{} (available when run as TrayPaws.app)", label_text));
             appkit::set_checked(item, false);
             appkit::set_enabled(item, false);
             return;

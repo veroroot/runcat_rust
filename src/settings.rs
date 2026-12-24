@@ -214,7 +214,7 @@ impl SettingsWindow {
         );
         l.advance(7.0);
         l.put(
-            appkit::new_label(&format!("RunCat {}", env!("CARGO_PKG_VERSION")), &help_font, &secondary, appkit::ALIGN_LEFT, zero),
+            appkit::new_label(&format!("TrayPaws {}", env!("CARGO_PKG_VERSION")), &help_font, &secondary, appkit::ALIGN_LEFT, zero),
             LEFT,
             120.0,
             15.0,
@@ -223,7 +223,7 @@ impl SettingsWindow {
 
         // 창을 만들고 위에서부터 배치
         let height = l.top;
-        let window = appkit::new_window(crate::i18n::t("RunCat 설정", "RunCat Settings"), W, height);
+        let window = appkit::new_window(crate::i18n::t("TrayPaws 설정", "TrayPaws Settings"), W, height);
         let content = appkit::window_content_view(&window);
         for (view, x, top, w, h) in &l.items {
             appkit::set_view_frame(view, top_rect(height, *x, *top, *w, *h));

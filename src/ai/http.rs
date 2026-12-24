@@ -14,7 +14,7 @@ fn agent() -> &'static ureq::Agent {
             .timeout_connect(Duration::from_secs(5))
             .timeout(Duration::from_secs(15))
             .redirects(0)
-            .user_agent(concat!("RunCat/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("TrayPaws/", env!("CARGO_PKG_VERSION")))
             .build()
     })
 }

@@ -934,6 +934,30 @@ pub fn defaults_set_string(key: &str, value: Option<&str>) {
     }
 }
 
+/// 다른 앱(예전 이름의 이 앱)의 저장된 설정을 한 번만 가져온다. `marker` 는 가져왔다는 표시.
+/// `rename`: 키 이름 안에서 바꿀 말 (상태 항목 위치는 항목 이름이 키에 들어 있다).
+pub fn defaults_import(domain: &str, marker: &str, rename: &[(&str, &str)]) {
+    if defaults_has(marker) {
+        return;
+    }
+    unsafe {
+        let d = user_defaults();
+        let old: Option<Id> = msg_send![&*d, persistentDomainForName: &*ns_string(domain)];
+        if let Some(old) = old {
+            let keys: Id = msg_send![&*old, allKeys];
+            let n: usize = msg_send![&*keys, count];
+            for i in 0..n {
+                let key: Retained<NSString> = msg_send![&*keys, objectAtIndex: i];
+                let value: Option<Id> = msg_send![&*old, objectForKey: &*key];
+                let Some(value) = value else { continue };
+                let name = rename.iter().fold(key.to_string(), |k, (from, to)| k.replace(from, to));
+                let _: () = msg_send![&*d, setObject: &*value, forKey: &*ns_string(&name)];
+            }
+        }
+    }
+    defaults_set_bool(marker, true);
+}
+
 /// 1초 뒤 다시 실행하도록 예약하고 지금 앱을 끝낸다 (중복 실행 잠금이 풀린 다음에 뜨도록).
 pub fn relaunch_app() {
     let target = unsafe {

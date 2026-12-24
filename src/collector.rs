@@ -287,7 +287,7 @@ pub fn run(shared: Arc<Shared>) {
         let interval = match catch_unwind(AssertUnwindSafe(|| collector.tick(&shared))) {
             Ok(i) => i,
             Err(_) => {
-                eprintln!("runcat: collector tick panicked; continuing");
+                eprintln!("traypaws: collector tick panicked; continuing");
                 1.0
             }
         };

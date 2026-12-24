@@ -9,7 +9,7 @@ use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, 
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
 use windows_sys::Win32::System::Registry::{
-    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::{
@@ -50,9 +50,23 @@ impl Drop for InstanceGuard {
     }
 }
 
-/// 이미 실행 중이면 None.
-pub fn single_instance() -> Option<InstanceGuard> {
-    let name = wide("Local\\RunCat-Rust");
+/// 이미 실행 중인 앱
+pub enum Running {
+    ThisApp,
+    /// 예전 이름(RunCat 0.3.x)의 앱
+    OldApp,
+}
+
+/// 예전 이름의 뮤텍스도 함께 잡아 두 앱이 동시에 뜨지 않게 한다.
+pub fn single_instance() -> Result<[InstanceGuard; 2], Running> {
+    let this = named_mutex("Local\\TrayPaws").ok_or(Running::ThisApp)?;
+    let old = named_mutex("Local\\RunCat-Rust").ok_or(Running::OldApp)?;
+    Ok([this, old])
+}
+
+/// 다른 프로세스가 이미 만든 뮤텍스면 None.
+fn named_mutex(name: &str) -> Option<InstanceGuard> {
+    let name = wide(name);
     unsafe {
         let h = CreateMutexW(null(), 0, name.as_ptr());
         if h.is_null() {
@@ -141,7 +155,7 @@ pub fn taskbar_is_light() -> bool {
 }
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-const RUN_NAME: &str = "RunCat-Rust";
+const RUN_NAME: &str = "TrayPaws";
 
 /// Windows 시작 시 자동 실행 여부
 pub fn autostart_enabled() -> bool {
@@ -154,6 +168,18 @@ pub fn set_autostart(on: bool) -> bool {
         reg_set_string(RUN_KEY, RUN_NAME, &format!("\"{}\"", exe.display()))
     } else {
         reg_delete(RUN_KEY, RUN_NAME) || !autostart_enabled()
+    }
+}
+
+/// 0.3.x(RunCat)가 남긴 등록을 정리한다: 자동 실행은 새 이름으로 옮기고, 알림용 앱 ID 는 지운다.
+pub fn migrate_registry() {
+    const OLD_RUN_NAME: &str = "RunCat-Rust";
+    if reg_has_string(RUN_KEY, OLD_RUN_NAME) && set_autostart(true) {
+        reg_delete(RUN_KEY, OLD_RUN_NAME);
+    }
+    let old_app_id = wide("Software\\Classes\\AppUserModelId\\RunCat.Rust");
+    unsafe {
+        RegDeleteTreeW(HKEY_CURRENT_USER, old_app_id.as_ptr());
     }
 }
 

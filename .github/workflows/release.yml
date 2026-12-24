@@ -57,13 +57,12 @@ jobs:
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc "/DAppVersion=$env:VERSION" "/DSourceExe=..\target\release\runcat.exe" installer\runcat.iss
+          & $iscc "/DAppVersion=$env:VERSION" "/DSourceExe=..\target\release\traypaws.exe" installer\traypaws.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Portable zip
         shell: pwsh
         run: |
-          Copy-Item third_party\RunCat\LICENSE.txt target\release\RunCat-LICENSE.txt
-          Compress-Archive -Path target\release\runcat.exe, THIRD_PARTY_NOTICES.txt, target\release\RunCat-LICENSE.txt -DestinationPath "dist\RunCat-$env:VERSION-windows-x64.zip"
+          Compress-Archive -Path target\release\traypaws.exe, THIRD_PARTY_NOTICES.txt -DestinationPath "dist\TrayPaws-$env:VERSION-windows-x64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -78,12 +77,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install toolchain
         run: rustup toolchain install
-      - name: Build universal RunCat.app
+      - name: Build universal TrayPaws.app
         run: ./scripts/bundle.sh universal
       - name: Zip
         run: |
           mkdir -p dist
-          ditto -c -k --keepParent target/release/RunCat.app "dist/RunCat-$VERSION-macos-universal.zip"
+          ditto -c -k --keepParent target/release/TrayPaws.app "dist/TrayPaws-$VERSION-macos-universal.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: macos

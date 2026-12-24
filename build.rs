@@ -32,11 +32,11 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "RunCat"
+      VALUE "FileDescription", "TrayPaws"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "runcat"
-      VALUE "OriginalFilename", "runcat.exe"
-      VALUE "ProductName", "RunCat"
+      VALUE "InternalName", "traypaws"
+      VALUE "OriginalFilename", "traypaws.exe"
+      VALUE "ProductName", "TrayPaws"
       VALUE "ProductVersion", "{version}"
     END
   END
@@ -47,8 +47,8 @@ BEGIN
 END
 "#
     );
-    let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("runcat.rc");
-    std::fs::write(&out, rc).expect("write runcat.rc");
+    let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("traypaws.rc");
+    std::fs::write(&out, rc).expect("write traypaws.rc");
     embed_resource::compile(&out, embed_resource::NONE)
         .manifest_optional()
         .expect("Windows 리소스(아이콘 · 버전) 컴파일 실패");

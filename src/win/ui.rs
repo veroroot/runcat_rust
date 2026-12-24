@@ -47,7 +47,7 @@ impl UiHandle {
         let ctx = Arc::new(Mutex::new(None));
         let slot = ctx.clone();
         let _ = std::thread::Builder::new()
-            .name("runcat-ui".into())
+            .name("traypaws-ui".into())
             .spawn(move || ui_thread(rx, slot, shared, actions, main_thread));
         Self { tx, ctx }
     }
@@ -109,7 +109,7 @@ fn ui_thread(
                 (req.page, fonts.clone(), next.clone(), slot.clone(), shared.clone(), actions.clone());
             let rx_ref = &rx;
             let _ = eframe::run_native(
-                "RunCat",
+                "TrayPaws",
                 options,
                 Box::new(move |cc| {
                     cc.egui_ctx.set_fonts(fonts);
@@ -163,7 +163,7 @@ fn native_options(req: &Request) -> eframe::NativeOptions {
         Page::Dashboard => {
             let (x, y) = dashboard_position(req.anchor);
             egui::ViewportBuilder::default()
-                .with_title("RunCat")
+                .with_title("TrayPaws")
                 .with_inner_size([DASH_W, DASH_H])
                 .with_position(pos2(x, y))
                 .with_decorations(false)
@@ -172,7 +172,7 @@ fn native_options(req: &Request) -> eframe::NativeOptions {
                 .with_taskbar(false)
         }
         Page::Settings => egui::ViewportBuilder::default()
-            .with_title(t("RunCat 설정", "RunCat Settings"))
+            .with_title(t("TrayPaws 설정", "TrayPaws Settings"))
             .with_inner_size([SETTINGS_W, SETTINGS_H])
             .with_resizable(false),
     };
@@ -365,7 +365,7 @@ impl UiApp<'_> {
     fn dashboard(&mut self, ui: &mut egui::Ui, s: &State) {
         let text = ui.visuals().text_color();
         ui.horizontal(|ui| {
-            ui.heading("RunCat");
+            ui.heading("TrayPaws");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button(t("설정", "Settings")).clicked() {
                     self.switch(ui.ctx(), Page::Settings);
@@ -738,7 +738,7 @@ impl UiApp<'_> {
             ui.add_space(16.0);
             ui.separator();
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("RunCat {}", env!("CARGO_PKG_VERSION"))).small().weak());
+                ui.label(RichText::new(format!("TrayPaws {}", env!("CARGO_PKG_VERSION"))).small().weak());
                 if ui.link(RichText::new("GitHub").small()).clicked() {
                     sys::open(APP_REPO_URL);
                 }
@@ -762,9 +762,9 @@ fn terminate(name: &str, pid: u32) {
         "{name} (PID {pid}) 을(를) 종료할까요?\n저장하지 않은 작업은 사라질 수 있습니다.",
         "Quit {name} (PID {pid})?\nUnsaved work may be lost."
     );
-    if sys::confirm(&question, "RunCat") {
+    if sys::confirm(&question, "TrayPaws") {
         if let Err(msg) = sys::terminate_process(pid, name) {
-            sys::message_box(&msg, "RunCat");
+            sys::message_box(&msg, "TrayPaws");
         }
     }
 }
@@ -773,11 +773,11 @@ fn terminate(name: &str, pid: u32) {
 pub const LANGUAGES: [(Option<&str>, &str); 3] = [(None, "자동 / Auto"), (Some("ko"), "한국어"), (Some("en"), "English")];
 
 pub fn saved_runner() -> usize {
-    let kind = prefs::get_int(KEY_RUNNER).and_then(|k| usize::try_from(k).ok()).unwrap_or(RUNNER_CAT);
+    let kind = prefs::get_int(KEY_RUNNER).and_then(|k| usize::try_from(k).ok()).unwrap_or(RUNNER_DEFAULT);
     if RUNNER_MENU.iter().any(|r| r.0 == kind) {
         kind
     } else {
-        RUNNER_CAT
+        RUNNER_DEFAULT
     }
 }
 
